@@ -80,6 +80,7 @@ typedef struct {
     bool font_auto;
     char font_name[STORE_FONT_NAME_MAX];
     bool underline;
+    uint8_t weight;  // độ đậm chữ TTF 0..3 (ttf_font.h)
     uint8_t zones[STORE_ZONE_COUNT];
     bool zones_valid;
     uint8_t lay_margin_x;

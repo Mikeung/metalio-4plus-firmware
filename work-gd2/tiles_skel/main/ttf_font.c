@@ -1,5 +1,6 @@
 // ttf_font.c — xem ttf_font.h.
 #include "ttf_font.h"
+#include "esp_timer.h"
 
 #include <dirent.h>
 #include <math.h>
@@ -15,10 +16,11 @@
 
 static const char *TAG = "ttf_font";
 
-/* 3 nấc cỡ đã chốt -> chiều cao pixel cố định (ánh xạ 1-1 từ nấc).
- * Chọn 33/40/50 để advance_y ra xấp xỉ 34/41/51 của font nội tại —
- * đổi qua lại giữa font máy và TTF không làm nhịp dòng nhảy vọt. */
-static const int TTF_PIXEL_HEIGHTS[TTF_FONT_LEVELS] = {33, 40, 50};
+/* Cỡ chữ kiểu Kindle 1..14 -> chiều cao pixel (Mike 02/12: "Lớn" 50 px
+ * cũ vẫn nhỏ). Cỡ 3/5/7 giữ đúng 33/40/50 của 3 nấc cũ (Nhỏ/Vừa/Lớn)
+ * để sách đã lưu nấc cũ mở ra y như trước; trên 7 bước rộng dần. */
+static const int TTF_PIXEL_HEIGHTS[TTF_FONT_LEVELS] = {
+    27, 30, 33, 36, 40, 45, 50, 56, 63, 70, 78, 87, 97, 108};
 
 /* ------------------------------------------------------------------ */
 /* Tập ký tự của engine (khớp tập font nội tại đã sinh)                */
@@ -107,15 +109,37 @@ typedef struct {
 
 static uint8_t *s_font_data;  /* toan bo file font trong PSRAM */
 static built_level_t s_built[TTF_FONT_LEVELS];
+/* Thu tu dung gan nhat (LRU) — chi giu 2 co da dung: co 108 px ton
+ * ~1–2 MB bitmap, PSRAM con phai chua sach (toi 12 MB). */
+static uint32_t s_built_tick[TTF_FONT_LEVELS];
+static uint32_t s_tick;
+static stbtt_fontinfo s_info;
+static int s_weight;
+
+/* Do dam: he so tang do phu (x/16) va do nong net ngang (px/chia; 0 =
+ * khong nong). Nong = lay max do phu cua d diem anh ben trai, giong
+ * "emboldening" cua FreeType/Kindle; advance cong them d cho khoi dinh. */
+static const uint8_t WEIGHT_GAIN16[TTF_WEIGHT_MAX + 1] = {16, 24, 24, 30};
+static const uint8_t WEIGHT_DIV[TTF_WEIGHT_MAX + 1] = {0, 0, 40, 22};
+static int weight_dilate(int px) {
+    if (!WEIGHT_DIV[s_weight]) return 0;
+    int d = px / WEIGHT_DIV[s_weight];
+    return d < 1 ? 1 : d;
+}
 static bool s_active;
 static char s_active_name[TTF_NAME_MAX];
 
+static void free_level(built_level_t *b) {
+    heap_caps_free(b->glyphs);
+    heap_caps_free(b->ivs);
+    heap_caps_free(b->bitmap);
+    memset(b, 0, sizeof(*b));
+}
+
 static void free_built(void) {
     for (int i = 0; i < TTF_FONT_LEVELS; i++) {
-        heap_caps_free(s_built[i].glyphs);
-        heap_caps_free(s_built[i].ivs);
-        heap_caps_free(s_built[i].bitmap);
-        memset(&s_built[i], 0, sizeof(s_built[i]));
+        free_level(&s_built[i]);
+        s_built_tick[i] = 0;
     }
     heap_caps_free(s_font_data);
     s_font_data = NULL;
@@ -414,6 +438,8 @@ static esp_err_t build_level(const stbtt_fontinfo *info, int level,
         return ESP_ERR_NO_MEM;
     }
 
+    const int dil = weight_dilate(TTF_PIXEL_HEIGHTS[level]);
+    const int gain = WEIGHT_GAIN16[s_weight];
     int gcount = 0;   /* glyph da dung (chi tinh cp co glyph) */
     int ivcount = 0;  /* khoang unicode */
     for (int ci = 0; ci < charset_n; ci++) {
@@ -427,11 +453,12 @@ static esp_err_t build_level(const stbtt_fontinfo *info, int level,
         int x0, y0, x1, y1;
         stbtt_GetGlyphBitmapBox(info, gi, scale, scale, &x0, &y0, &x1,
                                 &y1);
-        int w = x1 - x0, h = y1 - y0;
+        int w0 = x1 - x0, h = y1 - y0;
+        int w = w0 > 0 ? w0 + dil : w0; /* nong net -> rong them dil */
         EpdGlyph *g = &glyphs[gcount];
         g->width = (uint16_t)(w > 0 ? w : 0);
         g->height = (uint16_t)(h > 0 ? h : 0);
-        g->advance_x = (uint16_t)lroundf(adv * scale);
+        g->advance_x = (uint16_t)(lroundf(adv * scale) + dil);
         g->left = (int16_t)x0;
         g->top = (int16_t)(-y0);
         g->compressed_size = 0;
@@ -462,7 +489,25 @@ static esp_err_t build_level(const stbtt_fontinfo *info, int level,
                 return ESP_ERR_NO_MEM;
             }
             memset(tmp, 0, (size_t)w * (size_t)h);
-            stbtt_MakeGlyphBitmap(info, tmp, w, h, w, scale, scale, gi);
+            /* Ve glyph goc (rong w0) vao tmp (rong w), roi nong + tang do
+             * phu tung hang tai cho tu phai sang trai. */
+            stbtt_MakeGlyphBitmap(info, tmp, w0, h, w, scale, scale, gi);
+            if (gain != 16 || dil > 0) {
+                for (int gy = 0; gy < h; gy++) {
+                    unsigned char *row = tmp + (size_t)gy * (size_t)w;
+                    for (int gx = w - 1; gx >= 0; gx--) {
+                        int m = 0;
+                        for (int k = 0; k <= dil; k++) {
+                            int sx = gx - k;
+                            if (sx >= 0 && sx < w0 && row[sx] > m) {
+                                m = row[sx];
+                            }
+                        }
+                        m = m * gain / 16;
+                        row[gx] = (unsigned char)(m > 255 ? 255 : m);
+                    }
+                }
+            }
             /* 8-bit do phu -> 4-bit dong goi kieu epdiy (x chan = nibble
              * thap, x le = nibble cao — khop text.c). */
             for (int gy = 0; gy < h; gy++) {
@@ -541,31 +586,25 @@ esp_err_t ttf_font_select(const char *fonts_dir, const char *name) {
         heap_caps_free(data);
         return ESP_ERR_INVALID_ARG;
     }
-    /* Dung vao bo nho tam: loi giua chung thi lua chon cu van nguyen. */
-    built_level_t tmp[TTF_FONT_LEVELS];
-    memset(tmp, 0, sizeof(tmp));
+    /* Dung thu 1 co (co 5 = Vua cu) vao bo nho tam: loi thi lua chon
+     * cu van nguyen. Cac co khac dung luoi trong ttf_font_for_level. */
+    built_level_t probe;
+    memset(&probe, 0, sizeof(probe));
     uint32_t charset[TTF_CHARSET_MAX];
     int charset_n = build_charset(charset, TTF_CHARSET_MAX);
-    for (int lv = 0; lv < TTF_FONT_LEVELS; lv++) {
-        err = build_level(&info, lv, charset, charset_n, &tmp[lv]);
-        if (err != ESP_OK) {
-            ESP_LOGW(TAG, "TTF select [%s]: dung nac %d loi %s — giu lua "
-                          "chon cu",
-                     name, lv, esp_err_to_name(err));
-            for (int i = 0; i < TTF_FONT_LEVELS; i++) {
-                heap_caps_free(tmp[i].glyphs);
-                heap_caps_free(tmp[i].ivs);
-                heap_caps_free(tmp[i].bitmap);
-            }
-            heap_caps_free(data);
-            return err;
-        }
+    const int probe_lv = 4;
+    err = build_level(&info, probe_lv, charset, charset_n, &probe);
+    if (err != ESP_OK) {
+        ESP_LOGW(TAG, "TTF select [%s]: dung co %d loi %s — giu lua chon cu",
+                 name, probe_lv + 1, esp_err_to_name(err));
+        heap_caps_free(data);
+        return err;
     }
     free_built();
     s_font_data = data;
-    for (int lv = 0; lv < TTF_FONT_LEVELS; lv++) {
-        s_built[lv] = tmp[lv];
-    }
+    s_info = info; /* info tro vao data — data song toi lan free_built */
+    s_built[probe_lv] = probe;
+    s_built_tick[probe_lv] = ++s_tick;
     snprintf(s_active_name, sizeof(s_active_name), "%s", name);
     s_active = true;
     /* Font vừa nạp đã qua kiểm chứng đầy đủ trong select: cập nhật
@@ -593,5 +632,58 @@ const EpdFont *ttf_font_for_level(int level) {
     if (!s_active || level < 0 || level >= TTF_FONT_LEVELS) {
         return NULL;
     }
+    if (!s_built[level].glyphs) {
+        /* Bo co it dung nhat neu da giu du 2 co. */
+        int n = 0, old_i = -1;
+        for (int i = 0; i < TTF_FONT_LEVELS; i++) {
+            if (s_built[i].glyphs) {
+                n++;
+                if (old_i < 0 || s_built_tick[i] < s_built_tick[old_i]) {
+                    old_i = i;
+                }
+            }
+        }
+        if (n >= 2 && old_i >= 0) {
+            free_level(&s_built[old_i]);
+        }
+        uint32_t charset[TTF_CHARSET_MAX];
+        int charset_n = build_charset(charset, TTF_CHARSET_MAX);
+        int64_t t0 = esp_timer_get_time();
+        esp_err_t err = build_level(&s_info, level, charset, charset_n,
+                                    &s_built[level]);
+        if (err != ESP_OK) {
+            ESP_LOGW(TAG, "TTF dung co %d loi %s — dung font noi tai",
+                     level + 1, esp_err_to_name(err));
+            memset(&s_built[level], 0, sizeof(s_built[level]));
+            return NULL;
+        }
+        ESP_LOGI(TAG, "TTF dung co %d mat %lld ms", level + 1,
+                 (long long)((esp_timer_get_time() - t0) / 1000));
+    }
+    s_built_tick[level] = ++s_tick;
     return &s_built[level].font;
+}
+
+void ttf_font_set_weight(int weight) {
+    if (weight < 0) weight = 0;
+    if (weight > TTF_WEIGHT_MAX) weight = TTF_WEIGHT_MAX;
+    if (weight == s_weight) return;
+    s_weight = weight;
+    /* Bo cac co da dung (giu file font + s_info); dung lai luoi. */
+    for (int i = 0; i < TTF_FONT_LEVELS; i++) {
+        free_level(&s_built[i]);
+        s_built_tick[i] = 0;
+    }
+    ESP_LOGI(TAG, "TTF do dam -> %d", weight);
+}
+
+int ttf_font_weight(void) {
+    return s_weight;
+}
+
+int ttf_font_level_px(int level) {
+    if (level < 0 || level >= TTF_FONT_LEVELS) {
+        return 0;
+    }
+    return TTF_PIXEL_HEIGHTS[level];
 }

@@ -29,13 +29,32 @@ static const char *TAG = "reader";
 #define R_TEXT_BOTTOM (FB_H - 70)  // 1146
 #define R_FOOTER_TOP (FB_H - 52)
 
-static const EpdFont *const READER_FONTS[READER_FONT_LEVELS] = {
-    &vi_regular_14,  // Nhỏ: advance_y 34
-    &vi_bold_17,     // Vừa: advance_y 41
-    &vi_bold_21,     // Lớn: advance_y 51
-};
-static const char *const READER_FONT_NAME_ARR[READER_FONT_LEVELS] =
-    READER_FONT_NAMES;
+/* Font noi tai chi co 3 co (khong co TTF tren the): cỡ 1..14 quy ve co
+ * gan nhat. Cỡ 3/5/7 = Nho/Vua/Lon cu. */
+static const EpdFont *builtin_font_for(int size_idx) {
+    if (size_idx <= 3) return &vi_regular_14; /* advance_y 34 */
+    if (size_idx <= 5) return &vi_bold_17;    /* advance_y 41 */
+    return &vi_bold_21;                       /* advance_y 51 */
+}
+
+/* Ma luu <-> chi so co 0-based. Ma cu 0/1/2 = Nho/Vua/Lon -> cỡ 3/5/7. */
+static int font_code_to_idx(int code) {
+    static const int OLD[3] = {2, 4, 6};
+    if (code >= 0 && code < 3) return OLD[code];
+    if (code >= READER_FONT_CODE_BASE &&
+        code < READER_FONT_CODE_BASE + READER_FONT_SIZES) {
+        return code - READER_FONT_CODE_BASE;
+    }
+    return 4; /* ma la -> cỡ 5 */
+}
+static int font_idx_to_code(int idx) {
+    return READER_FONT_CODE_BASE + idx;
+}
+static const char *font_label(int idx) {
+    static char buf[24];
+    snprintf(buf, sizeof(buf), "cỡ %d", idx + 1);
+    return buf;
+}
 
 #define R_MAX_LINES_PER_PAGE 40 /* (1128-100)/34 = 30 o font nho nhat */
 
@@ -76,7 +95,7 @@ static reader_book_pos_t s_book_pos; /* thong tin chuong EPUB (0 = TXT) */
  * Ca hai deu la EpdFont — phan trang/ve khong phan biet. */
 static const EpdFont *cur_font(void) {
     const EpdFont *f = ttf_font_for_level(s_font_idx);
-    return f ? f : READER_FONTS[s_font_idx];
+    return f ? f : builtin_font_for(s_font_idx);
 }
 
 /* ------------------------------------------------------------------ */
@@ -668,7 +687,7 @@ static esp_err_t paginate(void) {
     ESP_LOGI(TAG, "phan trang: font %s (advance_y=%d, cao dong=%d, "
                   "%d dong/trang, rong chu=%d, gian chu=%d) -> %d trang "
                   "trong %lld ms",
-             READER_FONT_NAME_ARR[s_font_idx],
+             font_label(s_font_idx),
              (int)cur_font()->advance_y, lay_line_height(),
              lines_per_page(), lay_text_w(), (int)s_layout.tracking,
              s_total, (long long)((esp_timer_get_time() - t0) / 1000));
@@ -781,11 +800,7 @@ static esp_err_t reader_open_tail(const char *path, const char *title,
         library_title_from_path(path, s_title, sizeof(s_title));
     }
     text_utf8_compose_nfc_in_place(s_title);
-    s_font_idx = font_idx;
-    if (s_font_idx < 0) s_font_idx = 0;
-    if (s_font_idx >= READER_FONT_LEVELS) {
-        s_font_idx = READER_FONT_LEVELS - 1;
-    }
+    s_font_idx = font_code_to_idx(font_idx);
 
     esp_err_t err = paginate();
     if (err != ESP_OK) {
@@ -922,14 +937,11 @@ const char *reader_title(void) {
 }
 
 int reader_font_index(void) {
-    return s_font_idx;
+    return font_idx_to_code(s_font_idx);
 }
 
 const char *reader_font_name(int idx) {
-    if (idx < 0 || idx >= READER_FONT_LEVELS) {
-        return "?";
-    }
-    return READER_FONT_NAME_ARR[idx];
+    return font_label(font_code_to_idx(idx));
 }
 
 int reader_page_index(void) {
@@ -1132,7 +1144,7 @@ static esp_err_t repaginate_keep(uint32_t keep, const char *why) {
     s_page = find_page_for_offset(keep);
     ESP_LOGI(TAG, "%s: font %s (nguon: %s) — giu offset %lu, nay o "
                   "trang %d/%d",
-             why, READER_FONT_NAME_ARR[s_font_idx],
+             why, font_label(s_font_idx),
              reader_active_font_label(), (unsigned long)keep, s_page + 1,
              s_total);
     return ESP_OK;
@@ -1164,14 +1176,12 @@ esp_err_t reader_set_font(int font_idx) {
     if (!s_open) {
         return ESP_ERR_INVALID_STATE;
     }
-    if (font_idx < 0 || font_idx >= READER_FONT_LEVELS) {
-        return ESP_ERR_INVALID_ARG;
-    }
-    if (font_idx == s_font_idx) {
+    int idx = font_code_to_idx(font_idx);
+    if (idx == s_font_idx) {
         return ESP_OK;
     }
     uint32_t keep = reader_page_offset();
-    s_font_idx = font_idx;
+    s_font_idx = idx;
     return repaginate_keep(keep, "doi co chu");
 }
 
@@ -1939,7 +1949,12 @@ static ui_rect_t aa_cfg_rect(int i) {
 }
 #define TB_HOME_RECT rc(0, 0, 264, TB_ROW1_H)
 #define TB_BM_RECT rc(FB_W - 110, 0, 110, TB_ROW1_H)
-#define AA_FONTROW_RECT rc(24, AA_FONTROW_Y, FB_W - 48, AA_BTN_H)
+/* Hang font chia: "Font: ..." ben trai + "Dam: N" ben phai (02/12). */
+#define AA_WEIGHT_W 170
+#define AA_FONTROW_RECT \
+    rc(24, AA_FONTROW_Y, FB_W - 48 - AA_WEIGHT_W - 16, AA_BTN_H)
+#define AA_WEIGHT_RECT \
+    rc(FB_W - 24 - AA_WEIGHT_W, AA_FONTROW_Y, AA_WEIGHT_W, AA_BTN_H)
 #define AA_DONE_RECT rc(24, AA_DONE_Y, FB_W - 48, AA_BTN_H)
 
 static void draw_box_button(fb_t *fb, ui_rect_t r, const char *label,
@@ -2002,11 +2017,21 @@ void reader_render_panel(fb_t *fb, bool has_bookmark) {
         for (int r = 0; r < 4; r++) {
             text_draw_top(fb, &vi_regular_14, 24, AA_ROW_Y(r) + 21,
                           ROW_NAME[r], FB_GRAY_BLACK, FB_GRAY_WHITE, 0);
-            int sel = r == 0 ? s_font_idx
-                             : reader_typo_preset((reader_typo_kind_t)(r - 1));
+            if (r == 0) {
+                /* Kieu Kindle: [A−] so co [A+]; o giua chi hien so. */
+                char num[16];
+                snprintf(num, sizeof(num), "%d", s_font_idx + 1);
+                draw_box_button(fb, aa_seg_rect(0, 0), "A−",
+                                false);
+                ui_rect_t mid = aa_seg_rect(0, 1);
+                text_draw_in_box(fb, mid.x, mid.y, mid.w, mid.h, num,
+                                 FB_GRAY_BLACK, FB_GRAY_WHITE);
+                draw_box_button(fb, aa_seg_rect(0, 2), "A+", false);
+                continue;
+            }
+            int sel = reader_typo_preset((reader_typo_kind_t)(r - 1));
             for (int i = 0; i < 3; i++) {
-                draw_box_button(fb, aa_seg_rect(r, i),
-                                r == 0 ? READER_FONT_NAME_ARR[i] : STEP_NAME[i],
+                draw_box_button(fb, aa_seg_rect(r, i), STEP_NAME[i],
                                 i == sel);
             }
         }
@@ -2014,8 +2039,16 @@ void reader_render_panel(fb_t *fb, bool has_bookmark) {
         snprintf(ffull, sizeof(ffull), "Font: %s",
                  reader_active_font_label());
         text_truncate(&vi_bold_17, ffull, flabel, sizeof(flabel),
-                      FB_W - 48 - 24);
+                      AA_FONTROW_RECT.w - 24);
         draw_box_button(fb, AA_FONTROW_RECT, flabel, false);
+        if (ttf_font_active()) {
+            char wl[24];
+            snprintf(wl, sizeof(wl), "Đậm: %d", ttf_font_weight());
+            draw_box_button(fb, AA_WEIGHT_RECT, wl, ttf_font_weight() > 0);
+        } else {
+            /* Font noi tai khong chinh do dam duoc. */
+            draw_box_button(fb, AA_WEIGHT_RECT, "Đậm: –", false);
+        }
         draw_box_button(fb, aa_cfg_rect(0), "Tuỳ chỉnh", false);
         draw_box_button(fb, aa_cfg_rect(1), "Vùng chạm", false);
         char ulabel[48];
@@ -2091,11 +2124,20 @@ reader_panel_action_t reader_panel_hit(int x, int y, bool has_bookmark) {
         if (y < AA_Y) {
             return PANEL_ACT_BACK;
         }
-        for (int i = 0; i < READER_FONT_LEVELS; i++) {
+        /* A− / A+ : buoc 1 co, kep 1..READER_FONT_SIZES; cham so o giua
+         * hoac cham A− o co 1 -> bo qua (khong phan trang lai vo ich). */
+        for (int i = 0; i < 3; i += 2) {
             if (ui_rect_contains(aa_seg_rect(0, i), x, y)) {
-                s_panel_font_idx = i;
+                int want = s_font_idx + (i == 0 ? -1 : 1);
+                if (want < 0 || want >= READER_FONT_SIZES) {
+                    return PANEL_ACT_IGNORE;
+                }
+                s_panel_font_idx = font_idx_to_code(want);
                 return PANEL_ACT_FONT;
             }
+        }
+        if (ui_rect_contains(aa_seg_rect(0, 1), x, y)) {
+            return PANEL_ACT_IGNORE;
         }
         for (int r = 1; r < 4; r++) {
             for (int i = 0; i < READER_TYPO_STEPS; i++) {
@@ -2108,6 +2150,9 @@ reader_panel_action_t reader_panel_hit(int x, int y, bool has_bookmark) {
         }
         if (ui_rect_contains(AA_FONTROW_RECT, x, y)) {
             return PANEL_ACT_FONT_PAGE;
+        }
+        if (ui_rect_contains(AA_WEIGHT_RECT, x, y)) {
+            return ttf_font_active() ? PANEL_ACT_WEIGHT : PANEL_ACT_IGNORE;
         }
         if (ui_rect_contains(aa_cfg_rect(0), x, y)) {
             return PANEL_ACT_LAYOUT;

@@ -24,8 +24,13 @@
 #include "fb.h"
 #include "ui.h"  // ui_rect_t
 
-#define READER_FONT_LEVELS 3
-#define READER_FONT_NAMES {"Nhỏ", "Vừa", "Lớn"}
+// Cỡ chữ kiểu Kindle: số 1..READER_FONT_SIZES (Mike 02/12; trước là 3
+// nấc Nhỏ/Vừa/Lớn). Giá trị "font_idx" đi ra ngoài reader (lưu NVS,
+// sách gần đây, epub_open) là MÃ LƯU: READER_FONT_CODE_BASE + (cỡ-1).
+// Mã cũ 0/1/2 (Nhỏ/Vừa/Lớn) vẫn đọc được -> cỡ 3/5/7, cùng kích thước.
+#define READER_FONT_SIZES 14
+#define READER_FONT_LEVELS READER_FONT_SIZES
+#define READER_FONT_CODE_BASE 16
 // Số lượt lật trang giữa hai lần full refresh tự động — MAC DINH;
 // gia tri chay doi duoc tu Cai dat (GĐ4) qua
 // reader_set_full_refresh_every(), 0 = tat tu dong.
@@ -55,6 +60,7 @@ typedef enum {
     PANEL_ACT_TOUCHMAP,    // "Vùng chạm" -> trang bản đồ vùng (GĐ3-B2)
     PANEL_ACT_LAYOUT,      // "Trình bày" -> trang lề/giãn dòng/giãn chữ
     PANEL_ACT_UNDERLINE,   // "Gạch chân dòng" -> lật tuỳ chọn (GĐ3-B2)
+    PANEL_ACT_WEIGHT,      // "Đậm: N" o tam Aa -> vong do dam 0..3 (02/12)
     PANEL_ACT_AA,             // "Aa" / "Xong": bat/tat tam cai dat chu (01/12)
     PANEL_ACT_CHAPTER_PREV,   // "← Chương" o thanh duoi
     PANEL_ACT_CHAPTER_NEXT,   // "Chương →" o thanh duoi
@@ -68,7 +74,7 @@ typedef enum {
 bool reader_is_open(void);
 // Mở sách .txt tại `path`; title == NULL -> tự rút từ tên file.
 // start_offset: offset byte của đầu trang muốn vào (0 = từ đầu).
-// font_idx: 0..2 (kẹp về khoảng hợp lệ). Lỗi -> trả mã, reader đóng.
+// font_idx: mã lưu cỡ chữ (xem READER_FONT_CODE_BASE; mã cũ 0..2 vẫn nhận). Lỗi -> trả mã, reader đóng.
 esp_err_t reader_open(const char *path, const char *title,
                       uint32_t start_offset, int font_idx);
 // Mở sách từ buffer văn bản CÓ SẴN trong PSRAM (đường EPUB GĐ3-B1):
@@ -111,8 +117,8 @@ bool reader_has_cover(void);
 
 const char *reader_path(void);
 const char *reader_title(void);
-int reader_font_index(void);
-const char *reader_font_name(int idx);
+int reader_font_index(void);           // mã lưu của cỡ hiện tại
+const char *reader_font_name(int idx); // "cỡ N" cho mã lưu idx
 int reader_page_index(void);  // 0-based
 int reader_total_pages(void);
 uint32_t reader_page_offset(void);

@@ -112,7 +112,8 @@ bool store_load_position(store_position_t *out) {
     (void)nvs_get_u8(s_nvs, "pos_pct", &pct_u8);
     out->chap = chap >= 0 ? (int)chap : -1;
     out->offset = off;
-    out->font_idx = font <= 2 ? font : 0;
+    /* 0..2 = ma nac cu, 16..29 = ma cỡ 1..14 (reader.h) — reader tu doi. */
+    out->font_idx = (font <= 2 || (font >= 16 && font < 30)) ? font : 0;
     out->page = page;
     out->total = total;
     out->pct = pct_u8 <= 100 ? (int)pct_u8 : -1;
@@ -205,6 +206,10 @@ bool store_load_reader_prefs(store_reader_prefs_t *out) {
     if (nvs_get_u8(s_nvs, "pf_ul", &ul) == ESP_OK) {
         out->underline = ul != 0;
     }
+    uint8_t wt = 0;
+    if (nvs_get_u8(s_nvs, "pf_wt", &wt) == ESP_OK && wt <= 3) {
+        out->weight = wt;
+    }
     size_t zlen = STORE_ZONE_COUNT;
     if (nvs_get_blob(s_nvs, "pf_zones", out->zones, &zlen) == ESP_OK &&
         zlen == STORE_ZONE_COUNT) {
@@ -265,6 +270,7 @@ esp_err_t store_save_reader_prefs(const store_reader_prefs_t *prefs) {
         err = nvs_set_str(s_nvs, "pf_font", prefs->font_name);
     }
     if (err == ESP_OK) err = nvs_set_u8(s_nvs, "pf_ul", prefs->underline ? 1 : 0);
+    if (err == ESP_OK) err = nvs_set_u8(s_nvs, "pf_wt", prefs->weight);
     if (err == ESP_OK) {
         err = nvs_set_blob(s_nvs, "pf_zones", prefs->zones,
                            STORE_ZONE_COUNT);

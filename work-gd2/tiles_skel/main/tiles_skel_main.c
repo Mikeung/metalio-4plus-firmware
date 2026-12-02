@@ -896,6 +896,7 @@ static void save_prefs_now(const char *why) {
     }
     s_prefs.zones_valid = true;
     s_prefs.underline = reader_underline();
+    s_prefs.weight = (uint8_t)ttf_font_weight();
     /* READER-TYPO: dong bo thong so trinh bay tu reader (chu so huu
      * trang thai chay) vao ban sao prefs truoc khi ghi NVS. */
     {
@@ -1734,6 +1735,15 @@ static void handle_panel_tap(int x, int y) {
             reader_set_underline(!reader_underline());
             save_prefs_now("gach chan");
             present_full("panel: doi gach chan");
+            break;
+        case PANEL_ACT_WEIGHT:
+            ttf_font_set_weight((ttf_font_weight() + 1) %
+                                (TTF_WEIGHT_MAX + 1));
+            if (reader_is_open()) {
+                reader_on_font_changed();
+            }
+            save_prefs_now("do dam");
+            present_full("panel: doi do dam");
             break;
         case PANEL_ACT_AA:
             /* "Aa"/"Xong": bat/tat tam cai dat chu, giu thanh cong cu. */
@@ -3579,6 +3589,7 @@ void app_main(void) {
                          : "Tu gan");
         }
         reader_set_underline(s_prefs.underline);
+        ttf_font_set_weight(s_prefs.weight);
         /* READER-TYPO: ap thong so trinh bay da luu (chua mo sach —
          * reader chi giu trang thai, phan trang se dung khi mo). */
         {
