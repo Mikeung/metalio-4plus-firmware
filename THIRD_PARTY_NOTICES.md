@@ -36,6 +36,10 @@ hoặc dẫn xuất dưới đây vẫn giữ nguyên bản quyền và điều 
 - **Tác giả:** Sean Barrett / RAD Game Tools (2009–2021).
 - **Nguồn gốc:** Chép nguyên văn từ bản vendor trong FreeInk / CrossPoint (`freeink-sdk/libs/font/FreeInkFont/third_party/stb/`).
 
+### 1.5. Phosphor Icons — @phosphor-icons/core 2.1.1 (`work-gd2/tiles_skel/tools/icons/phosphor/`)
+- **Giấy phép:** **MIT License**, `Copyright (c) 2023 Phosphor Icons` — toàn văn ở `tools/icons/phosphor/LICENSE`.
+- **Nguồn gốc:** https://github.com/phosphor-icons/core — SVG kiểu Bold và Fill; `tools/icons/gen_icons.py` dựng thành ảnh 4 bit trong `main/icons_gen.c` (thanh đáy + icon sách).
+
 ---
 
 ## 2. Mã và dữ liệu port từ các dự án cộng đồng

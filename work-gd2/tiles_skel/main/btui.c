@@ -1,5 +1,6 @@
 // btui.c — xem btui.h. NimBLE central: quet / ket noi / bonding.
 #include "btui.h"
+#include "bt_hid.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -111,6 +112,15 @@ static struct {
     bt_bond_dev_t bonds[BT_MAX_BONDS];
     int bond_count;
     int auto_off_min;
+    /* Tự nối lại thiết bị đã ghép (02/12): quét nền thưa khi đang bật
+     * mà chưa nối; thấy đúng địa chỉ đã bond thì nối luôn. Danh sách
+     * chép từ mirror bonds lúc bắt đầu quét để host task đọc được. */
+    bool bg_scan;
+    bool connecting;
+    int64_t bg_last_ms;
+    ble_addr_t bg_addr[BT_MAX_BONDS];
+    char bg_name[BT_MAX_BONDS][28];
+    int bg_n;
     char note[128];
     volatile bool dirty;
 } s_bt;
@@ -221,6 +231,8 @@ static void bt_on_reset(int reason) {
     bt_lock();
     s_bt.synced = false;
     s_bt.scanning = false;
+    s_bt.bg_scan = false;
+    s_bt.connecting = false;
     s_bt.dirty = true;
     bt_unlock();
 }
@@ -362,10 +374,13 @@ static esp_err_t bt_start_host(void) {
 
 static void bt_stop_host(void) {
     if (!s_bt.host_started) return;
-    if (s_bt.scanning) {
+    if (s_bt.scanning || s_bt.bg_scan) {
         (void)ble_gap_disc_cancel();
         s_bt.scanning = false;
+        s_bt.bg_scan = false;
     }
+    s_bt.connecting = false;
+    bt_hid_reset();
     if (s_bt.conn_handle != BLE_HS_CONN_HANDLE_NONE) {
         (void)ble_gap_terminate(s_bt.conn_handle,
                                 BLE_ERR_REM_USER_CONN_TERM);
@@ -388,7 +403,36 @@ static void bt_stop_host(void) {
 
 /* ---------------- GAP events (host task) ---------------- */
 
+/* Quét nền: thấy thiết bị đã ghép đang quảng bá thì nối ngay (chạy
+ * trong host task — mẫu blecent của NimBLE: huỷ quét rồi connect). */
+static void bt_bg_disc(const struct ble_gap_event *event) {
+    if (event->disc.event_type != BLE_HCI_ADV_RPT_EVTYPE_ADV_IND &&
+        event->disc.event_type != BLE_HCI_ADV_RPT_EVTYPE_DIR_IND) {
+        return;
+    }
+    for (int i = 0; i < s_bt.bg_n; i++) {
+        if (ble_addr_cmp(&s_bt.bg_addr[i], &event->disc.addr) != 0) {
+            continue;
+        }
+        (void)ble_gap_disc_cancel();
+        s_bt.bg_scan = false;
+        snprintf(s_bt.conn_name, sizeof(s_bt.conn_name), "%s",
+                 s_bt.bg_name[i]);
+        int rc = ble_gap_connect(s_bt.own_addr_type, &event->disc.addr,
+                                 10000, NULL, bt_gap_event, NULL);
+        ESP_LOGI(TAG, "BLE: thay thiet bi da ghep \"%s\" — tu noi lai "
+                      "(rc=%d)", s_bt.bg_name[i], rc);
+        if (rc == 0) s_bt.connecting = true;
+        s_bt.bg_last_ms = bt_now_ms();
+        return;
+    }
+}
+
 static void bt_on_disc(const struct ble_gap_event *event) {
+    if (s_bt.bg_scan) {
+        bt_bg_disc(event);
+        return;
+    }
     struct ble_hs_adv_fields fields;
     if (ble_hs_adv_parse_fields(&fields, event->disc.data,
                                 event->disc.length_data) != 0) {
@@ -445,6 +489,8 @@ static int bt_gap_event(struct ble_gap_event *event, void *arg) {
             return 0;
         case BLE_GAP_EVENT_CONNECT: {
             bt_lock();
+            s_bt.connecting = false;
+            s_bt.bg_last_ms = bt_now_ms();
             if (event->connect.status == 0) {
                 s_bt.conn_handle = event->connect.conn_handle;
                 struct ble_gap_conn_desc desc;
@@ -480,6 +526,9 @@ static int bt_gap_event(struct ble_gap_event *event, void *arg) {
             bt_lock();
             s_bt.conn_handle = BLE_HS_CONN_HANDLE_NONE;
             s_bt.conn_bonded = false;
+            s_bt.connecting = false;
+            s_bt.bg_last_ms = bt_now_ms();
+            bt_hid_reset();
             s_bt.conn_name[0] = '\0';
             s_bt.passkey_pending = false;
             s_bt.numcmp_pending = false;
@@ -512,6 +561,8 @@ static int bt_gap_event(struct ble_gap_event *event, void *arg) {
                     bt_bonds_remember(&id, nm);
                     bt_lock();
                 }
+                /* Mã hoá xong mới dò HID: báo cáo HID đòi mã hoá. */
+                bt_hid_start(event->enc_change.conn_handle);
             } else {
                 ESP_LOGW(TAG, "BLE: ghep doi/ma hoa loi status=%d",
                          event->enc_change.status);
@@ -554,6 +605,9 @@ static int bt_gap_event(struct ble_gap_event *event, void *arg) {
             }
             return BLE_GAP_REPEAT_PAIRING_RETRY;
         }
+        case BLE_GAP_EVENT_NOTIFY_RX:
+            bt_hid_on_notify(event);
+            return 0;
         default:
             return 0;
     }
@@ -604,6 +658,10 @@ static void bt_start_scan(void) {
                  "Đang khởi động Bluetooth — chờ một lát rồi quét lại");
         return;
     }
+    if (s_bt.bg_scan) {
+        (void)ble_gap_disc_cancel();
+        s_bt.bg_scan = false;
+    }
     bt_lock();
     s_bt.scan_count = 0;
     bt_unlock();
@@ -633,9 +691,10 @@ static void bt_connect_dev(int idx) {
     char name[28];
     snprintf(name, sizeof(name), "%s", s_bt.scan[idx].name);
     bt_unlock();
-    if (s_bt.scanning) {
+    if (s_bt.scanning || s_bt.bg_scan) {
         (void)ble_gap_disc_cancel();
         s_bt.scanning = false;
+        s_bt.bg_scan = false;
     }
     snprintf(s_bt.conn_name, sizeof(s_bt.conn_name), "%s", name);
     char ab[24];
@@ -643,6 +702,7 @@ static void bt_connect_dev(int idx) {
     ESP_LOGI(TAG, "BLE: dang ket noi %s \"%s\"...", ab, name);
     int rc = ble_gap_connect(s_bt.own_addr_type, &addr, 30000, NULL,
                              bt_gap_event, NULL);
+    if (rc == 0) s_bt.connecting = true;
     if (rc != 0) {
         snprintf(s_bt.note, sizeof(s_bt.note),
                  "Không bắt đầu kết nối được (mã %d)", rc);
@@ -737,12 +797,52 @@ void btui_status_line(char *out, size_t sz) {
     if (!s_bt.on) {
         snprintf(out, sz, "Đang tắt");
     } else if (s_bt.conn_handle != BLE_HS_CONN_HANDLE_NONE) {
-        snprintf(out, sz, "Đã nối: %s",
-                 s_bt.conn_name[0] ? s_bt.conn_name : "(không tên)");
+        snprintf(out, sz, "Đã nối: %s%s",
+                 s_bt.conn_name[0] ? s_bt.conn_name : "(không tên)",
+                 bt_hid_report_count() > 0 ? " · nhận phím" : "");
     } else if (s_bt.scanning) {
         snprintf(out, sz, "Đang quét thiết bị…");
     } else {
         snprintf(out, sz, "Đang bật · chưa kết nối");
+    }
+}
+
+/* Quét nền thưa (30 ms mỗi 1,28 s, thụ động) khi BT bật, chưa nối, có
+ * thiết bị đã ghép, người dùng không đang quét; thử lại sau 5 s. */
+static void bt_bg_scan_tick(void) {
+    if (!s_bt.on || !s_bt.synced || s_bt.scanning || s_bt.bg_scan ||
+        s_bt.connecting || s_bt.conn_handle != BLE_HS_CONN_HANDLE_NONE) {
+        return;
+    }
+    if (bt_now_ms() - s_bt.bg_last_ms < 5000) return;
+    s_bt.bg_last_ms = bt_now_ms();
+    static bool loaded; /* mirror chỉ nạp NVS một lần */
+    if (!loaded) {
+        bt_bonds_load();
+        loaded = true;
+    }
+    if (s_bt.bond_count == 0) return;
+    bt_lock();
+    s_bt.bg_n = s_bt.bond_count;
+    for (int i = 0; i < s_bt.bg_n; i++) {
+        s_bt.bg_addr[i] = s_bt.bonds[i].id_addr;
+        snprintf(s_bt.bg_name[i], sizeof(s_bt.bg_name[i]), "%s",
+                 s_bt.bonds[i].name);
+    }
+    bt_unlock();
+    struct ble_gap_disc_params params;
+    memset(&params, 0, sizeof(params));
+    params.passive = 1;
+    params.itvl = 0x0800;
+    params.window = 0x0030;
+    s_bt.bg_scan = true;
+    int rc = ble_gap_disc(s_bt.own_addr_type, BLE_HS_FOREVER, &params,
+                          bt_gap_event, NULL);
+    if (rc != 0) {
+        s_bt.bg_scan = false;
+        ESP_LOGW(TAG, "BLE: quet nen tra %d", rc);
+    } else {
+        ESP_LOGI(TAG, "BLE: quet nen tim %d thiet bi da ghep", s_bt.bg_n);
     }
 }
 
@@ -771,6 +871,7 @@ bool btui_poll(void) {
         ESP_LOGW(TAG, "BLE: passkey het han 60s — ngat ket noi");
         changed = true;
     }
+    bt_bg_scan_tick();
     if (btui_take_dirty()) {
         changed = true;
     }

@@ -167,7 +167,7 @@ bool powerman_notify_activity(bool power_key) {
          * hẳn: không reset bộ đếm (nếu reset, máy không bao giờ ngủ
          * sâu khi có chạm lạc), chỉ log. */
         ESP_LOGI(TAG, "idle: tuong tac bi KHOA bo qua (idle %lu s) — "
-                      "chi nut POWER/BOOT moi danh thuc",
+                      "chi nut POWER moi danh thuc",
                  (unsigned long)idle_s);
         return false;
     }
@@ -211,9 +211,12 @@ bool powerman_request_screen_off(void) {
     if (s_state != PM_STATE_AWAKE) {
         return false;
     }
-    s_state = PM_STATE_SCREEN_OFF;
-    ESP_LOGI(TAG, "nut POWER: vao man hinh ngu (SCREEN_OFF) theo "
-                  "lenh nguoi dung");
+    /* 02/12 Mike báo lỗi nghiêm trọng: bấm POWER trước đây chỉ vào
+     * SCREEN_OFF nên chạm/VOL/phím trước đều mở lại máy — tốn pin và
+     * bấm lạc trong túi. Bấm POWER = KHOÁ NGAY, chỉ POWER mở. */
+    s_state = PM_STATE_LOCKED;
+    ESP_LOGI(TAG, "nut POWER: vao man hinh ngu + KHOA ngay theo "
+                  "lenh nguoi dung — chi POWER mo");
     return true;
 }
 

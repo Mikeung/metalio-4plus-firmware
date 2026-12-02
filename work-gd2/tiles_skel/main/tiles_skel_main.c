@@ -47,6 +47,7 @@
 #include "btnmap.h"
 #include "btnui.h"
 #include "btui.h"
+#include "bt_hid.h"
 #include "button_classifier.h"
 #include "devcode.h"
 #include "display_epd.h"
@@ -3164,8 +3165,8 @@ static void handle_button(const input_event_t *evt) {
      * được cả khi KHOÁ; trạng thái SCREEN_OFF thì nút nào cũng mở;
      * đang KHOÁ mà không phải nút nguồn -> bỏ qua. Khi đánh thức:
      * vẽ lại đúng trang đang mở dở, không xử lý tiếp nút đó. */
-    bool power_key = evt->button == INPUT_BTN_POWER ||
-                     evt->button == INPUT_BTN_AI;
+    /* 02/12: chỉ POWER mở khoá (phím AI nằm mặt trước, dễ chạm lạc). */
+    bool power_key = evt->button == INPUT_BTN_POWER;
     if (powerman_asleep()) {
         if (powerman_notify_activity(power_key)) {
             s_sleep_shown = false;
@@ -3940,6 +3941,28 @@ void app_main(void) {
          * co dirty tu NimBLE host task thi ve lai trang BT. Peer
          * doi nhap passkey ma dang o trang BT thi mo ban phim so. */
         bool bt_dirty = btui_poll();
+        /* Phím từ remote/bàn phím Bluetooth (bt_hid): trong trang đọc
+         * thì lật trang như nút cứng; đang ngủ thì chỉ đánh thức. */
+        for (int k; (k = bt_hid_take_key()) != BT_KEY_NONE;) {
+            commit_pending_tile();
+            if (powerman_asleep()) {
+                if (powerman_notify_activity(false)) {
+                    s_sleep_shown = false;
+                    present_full("danh thuc bang phim Bluetooth");
+                }
+                continue;
+            }
+            powerman_notify_activity(false);
+            if (s_st.page == PAGE_READER) {
+                if (tts_is_active()) {
+                    stop_tts_reading(false);
+                }
+                reader_turn(k == BT_KEY_NEXT ? 1 : -1, "phim Bluetooth");
+            } else {
+                ESP_LOGI(TAG, "phim Bluetooth o trang %d — chi tinh la "
+                              "hoat dong", (int)s_st.page);
+            }
+        }
         if (bt_dirty && s_st.page == PAGE_BLUETOOTH) {
             present_full("Bluetooth: trang thai doi");
         } else if (bt_dirty && s_st.page == PAGE_HOME &&

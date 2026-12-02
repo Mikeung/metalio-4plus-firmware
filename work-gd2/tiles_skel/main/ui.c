@@ -1,6 +1,7 @@
 // ui.c — xem ui.h. Thuần C (chỉ phụ thuộc fb/text/fonts), chạy được trên
 // host (tools/preview) và trên máy (backend stub / epd về sau).
 #include "ui.h"
+#include "icons_gen.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -311,21 +312,27 @@ static ui_rect_t lightbar_toggle_rect(ui_rect_t t) {
 }
 
 // ---------------------------------------------------------------- biểu tượng
-// Biểu tượng vẽ bằng primitive (đường thẳng/vòng tròn), nét 4 px, tâm (cx, cy),
-// bán kính khung ~34 px. Đủ rõ trên e-ink, không cần tài nguyên ảnh.
+// Icon Phosphor (MIT) dựng sẵn thành ảnh 4 bit (main/icons_gen.c, sinh bằng
+// tools/icons/gen_icons.py). 02/12 thay icon vẽ bằng nét — mem chê xấu.
+// Trộn theo độ phủ với màu nền đang có để viền mịn trên mọi nền xám.
+static void icon_blit(fb_t *fb, const ui_icon_t *ic, int cx, int cy,
+                      uint8_t g) {
+    int x0 = cx - ic->w / 2, y0 = cy - ic->h / 2;
+    int bw = (ic->w + 1) / 2;
+    for (int y = 0; y < ic->h; y++) {
+        for (int x = 0; x < ic->w; x++) {
+            uint8_t a = ic->data[y * bw + x / 2];
+            a = (x & 1) ? (uint8_t)(a >> 4) : (uint8_t)(a & 0x0F);
+            if (!a) continue;
+            int bg = fb_get_pixel(fb, x0 + x, y0 + y);
+            int v = bg + ((int)g - bg) * a / 15;
+            fb_set_pixel(fb, x0 + x, y0 + y, (uint8_t)v);
+        }
+    }
+}
+
 static void icon_book(fb_t *fb, int cx, int cy, uint8_t g) {
-    // Sách mở: hai trang đối xứng qua gáy giữa.
-    fb_draw_line(fb, cx, cy - 26, cx, cy + 28, 4, g);
-    fb_draw_line(fb, cx - 32, cy - 18, cx, cy - 26, 4, g);
-    fb_draw_line(fb, cx + 32, cy - 18, cx, cy - 26, 4, g);
-    fb_draw_line(fb, cx - 32, cy - 18, cx - 32, cy + 20, 4, g);
-    fb_draw_line(fb, cx + 32, cy - 18, cx + 32, cy + 20, 4, g);
-    fb_draw_line(fb, cx - 32, cy + 20, cx, cy + 28, 4, g);
-    fb_draw_line(fb, cx + 32, cy + 20, cx, cy + 28, 4, g);
-    fb_draw_line(fb, cx - 24, cy - 6, cx - 6, cy - 10, 3, g);
-    fb_draw_line(fb, cx + 24, cy - 6, cx + 6, cy - 10, 3, g);
-    fb_draw_line(fb, cx - 24, cy + 6, cx - 6, cy + 2, 3, g);
-    fb_draw_line(fb, cx + 24, cy + 6, cx + 6, cy + 2, 3, g);
+    icon_blit(fb, &ICON_BOOK_BIG, cx, cy, g);
 }
 
 // ------------------------------------------------ ham ve dung chung (LeafHome)
@@ -565,36 +572,16 @@ static void render_status_bar(fb_t *fb, const ui_state_t *st) {
 }
 
 
-// Biểu tượng nhỏ (~44 px) cho thanh đáy, tâm (cx, cy).
-static void dock_icon(fb_t *fb, int t, int cx, int cy, uint8_t g) {
-    switch (t) {
-        case 0:  // Đọc: ngôi nhà
-            fb_draw_line(fb, cx - 20, cy - 2, cx, cy - 20, 3, g);
-            fb_draw_line(fb, cx + 20, cy - 2, cx, cy - 20, 3, g);
-            fb_draw_rect(fb, cx - 14, cy - 6, 28, 24, 3, g);
-            fb_fill_rect(fb, cx - 4, cy + 6, 8, 12, g);
-            break;
-        case 1:  // Truyền sách: hai mũi tên
-            fb_draw_line(fb, cx - 18, cy - 7, cx + 16, cy - 7, 3, g);
-            fb_draw_line(fb, cx + 16, cy - 7, cx + 7, cy - 15, 3, g);
-            fb_draw_line(fb, cx - 16, cy + 9, cx + 18, cy + 9, 3, g);
-            fb_draw_line(fb, cx - 16, cy + 9, cx - 7, cy + 17, 3, g);
-            break;
-        case 2:  // Thiết bị: máy đọc
-            fb_draw_round_rect(fb, cx - 14, cy - 20, 28, 40, 5, 3, g);
-            fb_fill_rect(fb, cx - 7, cy - 13, 14, 3, g);
-            fb_fill_rect(fb, cx - 7, cy - 6, 14, 3, g);
-            fb_fill_rect(fb, cx - 7, cy + 1, 10, 3, g);
-            break;
-        default:  // Cài đặt: ba thanh trượt
-            for (int i = 0; i < 3; i++) {
-                int y = cy - 14 + i * 14;
-                int k = cx + (i == 1 ? 8 : -8);
-                fb_fill_rect(fb, cx - 20, y - 1, 40, 3, g);
-                fb_fill_round_rect(fb, k - 5, y - 6, 10, 13, 3, g);
-            }
-            break;
-    }
+// Biểu tượng thanh đáy 48 px, tâm (cx, cy): tab đang chọn dùng bản đặc.
+static void dock_icon(fb_t *fb, int t, bool on, int cx, int cy, uint8_t g) {
+    static const ui_icon_t *const OFF[] = {
+        &ICON_DOCK_HOME, &ICON_DOCK_TRANSFER, &ICON_DOCK_DEVICE,
+        &ICON_DOCK_SETTINGS};
+    static const ui_icon_t *const ON[] = {
+        &ICON_DOCK_HOME_ON, &ICON_DOCK_TRANSFER_ON, &ICON_DOCK_DEVICE_ON,
+        &ICON_DOCK_SETTINGS_ON};
+    if (t < 0 || t > 3) t = 3;
+    icon_blit(fb, on ? ON[t] : OFF[t], cx, cy, g);
 }
 
 // Thẻ "nổi": bóng xám lệch xuống-phải, mặt thẻ bo góc, viền đen.
@@ -619,12 +606,12 @@ static void render_tab_strip(fb_t *fb, const ui_state_t *st) {
             ui_rect_t c = {r.x + 6, r.y, r.w - 12 - SHADOW_OFF,
                            r.h - SHADOW_OFF};
             draw_card(fb, c, FB_GRAY_WHITE, 3);
-            dock_icon(fb, t, cx - SHADOW_OFF / 2, r.y + 38, FB_GRAY_BLACK);
+            dock_icon(fb, t, true, cx - SHADOW_OFF / 2, r.y + 36, FB_GRAY_BLACK);
             text_draw_centered(fb, &vi_regular_14, cx - SHADOW_OFF / 2,
                                r.y + 70, TAB_LABELS[t], FB_GRAY_BLACK,
                                FB_GRAY_WHITE, 0);
         } else {
-            dock_icon(fb, t, cx, r.y + 40, FB_GRAY_BLACK);
+            dock_icon(fb, t, false, cx, r.y + 38, FB_GRAY_BLACK);
             text_draw_centered(fb, &vi_regular_14, cx, r.y + 72,
                                TAB_LABELS[t], FB_GRAY_BLACK, DOCK_BG, 0);
         }

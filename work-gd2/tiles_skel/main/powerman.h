@@ -54,7 +54,8 @@ void powerman_init(const store_settings_t *settings);
 void powerman_set_settings(const store_settings_t *settings);
 
 // Mọi tương tác của người dùng đều gọi hàm này. power_key = true khi
-// tương tác là nút POWER (expander) hoặc BOOT (GPIO61).
+// tương tác là nút POWER (expander). Phím AI (GPIO61) KHÔNG mở khoá
+// từ 02/12 — Mike: chỉ POWER mới mở máy.
 // Trả true nếu tương tác này ĐÁNH THỨC máy (đang SCREEN_OFF/LOCKED
 // -> về AWAKE): main phải vẽ lại trang hiện tại và KHÔNG xử lý tiếp
 // tương tác đó như lệnh UI. Trả false: máy đang thức (tương tác xử
@@ -65,7 +66,7 @@ bool powerman_notify_activity(bool power_key);
 pm_action_t powerman_poll(void);
 
 // Người dùng NHẤN NGẮN nút POWER khi đang thức: vào ngay trạng thái
-// SCREEN_OFF — đúng trạng thái mốc tắt màn của thang idle vào (main
+// LOCKED (02/12: trước là SCREEN_OFF, chạm/nút nào cũng mở lại) (main
 // sau đó gọi show_sleep_screen() như khi poll trả PM_ACT_SHOW_SLEEP;
 // thang vẫn leo tiếp khoá/ngủ sâu từ mốc tương tác này, guard nguồn
 // ngoài vẫn chặn ngủ sâu như thường). Chỉ có tác dụng khi đang
