@@ -2,4 +2,4 @@
 // tin máy trong Cài đặt). Tăng theo giai đoạn dự án.
 #pragma once
 
-#define FW_VERSION_STR "0.5.1-gd5"
+#define FW_VERSION_STR "0.6.0"
