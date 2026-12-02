@@ -1,0 +1,32 @@
+MIT License
+
+Copyright (c) 2026 <TÊN>
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+---------------------------------------------------------------------------
+Ghi chú / Note: Giấy phép MIT ở trên áp dụng cho mã do dự án này viết.
+Firmware có dùng và tham khảo các dự án sau, mỗi dự án giữ giấy phép riêng:
+FreeInk SDK (MIT), CrossPoint Reader (MIT), metalio-crosspoint-public (MIT),
+eFlower (MIT), EchoPoint (MIT), vtts (Apache-2.0), kiikoread-s31 (chỉ phần
+Apache-2.0), EPDiy (LGPL-3.0-or-later), CrossMux / MetalioPlus (MIT),
+CloudZao Metalio E-INK4 Plus / TingQuS1 / inkdesk (MIT), ESP-IDF (Apache-2.0).
+Chỉ tham khảo ý tưởng, không chép mã: tenor (tenor/reader, tenor/cross),
+dpReader, mogo-e4p, kimiko-e4p, thingsos-vocab, DuoReader, KOReader.
+Chi tiết: README.md và THIRD_PARTY_NOTICES.md.

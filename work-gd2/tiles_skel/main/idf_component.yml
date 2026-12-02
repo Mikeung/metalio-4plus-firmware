@@ -1,0 +1,12 @@
+## Managed components cho main (GĐ4-B).
+## esp_tinyusb: USB device stack (TinyUSB) của Espressif — dùng cho
+## USB Mass Storage ở trang Truyền file (mục Truyền file của kế
+## hoạch). ESP-IDF v6.1 local KHÔNG đóng sẵn tinyusb/esp_tinyusb
+## trong cây components nên phải lấy từ component registry; PM đã
+## duyệt thêm managed component ở vòng GĐ4-B (26/11/2026).
+## esp_tinyusb tự kéo theo espressif/tinyusb làm dependency.
+## Pin về 2.3.0 (đã chứng minh chạy MSC trên Metalio 4 Plus ở kiikoread-s31;
+## 3.0.1 từng không enumerate được — xem BAN-GIAO.md mục 5.3.3 & 5.4.3).
+dependencies:
+  espressif/esp_tinyusb:
+    version: "2.3.0"

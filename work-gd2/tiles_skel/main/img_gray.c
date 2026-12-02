@@ -1,0 +1,385 @@
+// img_gray.c — xem img_gray.h.
+//
+// Nguon goc: tach tu epub.c cua du an. Chi dung API cua miniz/tinfl ROM
+// (MIT), TJpgDec ROM (ChaN), png_gray (tu viet) va prog_jpeg (port C
+// tu FreeInk SDK, MIT). Moi bo dem lon nam trong PSRAM.
+#include "img_gray.h"
+
+#include <string.h>
+
+#include "esp_heap_caps.h"
+#include "esp_log.h"
+#include "miniz.h"
+#include "png_gray.h"
+#include "prog_jpeg.h"
+#include "rom/tjpgd.h"
+
+static const char *TAG = "img_gray";
+
+#define MEM_PSRAM (MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT)
+#define JPG_POOL_BYTES 8192
+// Tran pixel cho anh JPEG sau ha mau de tranh OOM PSRAM voi anh qua rong/cao.
+#define IMG_GRAY_MAX_PIXELS (4u * 1024u * 1024u)
+
+bool img_fread_psram(FILE *f, void *dst, size_t len) {
+    uint8_t io[1024];
+    uint8_t *out = (uint8_t *)dst;
+    size_t off = 0;
+    while (off < len) {
+        size_t want = len - off;
+        if (want > sizeof(io)) {
+            want = sizeof(io);
+        }
+        if (fread(io, 1, want, f) != want) {
+            return false;
+        }
+        memcpy(out + off, io, want);
+        off += want;
+    }
+    return true;
+}
+
+esp_err_t img_inflate_tinfl(const uint8_t *in, size_t in_len,
+                            uint8_t *out, size_t out_len, bool zlib) {
+    tinfl_decompressor *dec =
+        heap_caps_malloc(sizeof(tinfl_decompressor), MEM_PSRAM);
+    if (!dec) {
+        return ESP_ERR_NO_MEM;
+    }
+    tinfl_init(dec);
+    size_t in_sz = in_len;
+    size_t out_sz = out_len;
+    mz_uint32 flags = TINFL_FLAG_USING_NON_WRAPPING_OUTPUT_BUF |
+                      (zlib ? TINFL_FLAG_PARSE_ZLIB_HEADER : 0);
+    tinfl_status st = tinfl_decompress(dec, in, &in_sz, out, out,
+                                       &out_sz, flags);
+    heap_caps_free(dec);
+    if (st != TINFL_STATUS_DONE) {
+        ESP_LOGE(TAG, "tinfl: status=%d (zlib=%d, in=%u, out=%u/%u)",
+                 (int)st, zlib, (unsigned)in_len, (unsigned)out_sz,
+                 (unsigned)out_len);
+        return ESP_FAIL;
+    }
+    if (out_sz != out_len) {
+        ESP_LOGE(TAG, "tinfl: ra %u byte, ky vong %u", (unsigned)out_sz,
+                 (unsigned)out_len);
+        return ESP_FAIL;
+    }
+    return ESP_OK;
+}
+
+/* --- JPEG qua TJpgDec ROM (fallback sang prog_jpeg cho SOF2) --- */
+typedef struct {
+    const uint8_t *data;
+    size_t len;
+    size_t pos;
+    uint8_t *gray;
+    uint32_t w;
+    uint32_t h;
+} jpg_io_t;
+
+static UINT jpg_in_cb(JDEC *jd, BYTE *buf, UINT nbytes) {
+    jpg_io_t *io = (jpg_io_t *)jd->device;
+    size_t avail = io->len - io->pos;
+    size_t n = nbytes < avail ? nbytes : avail;
+    if (buf) {
+        memcpy(buf, io->data + io->pos, n);
+    }
+    io->pos += n;
+    return (UINT)n;
+}
+
+static UINT jpg_out_cb(JDEC *jd, void *bitmap, JRECT *rect) {
+    jpg_io_t *io = (jpg_io_t *)jd->device;
+    const uint8_t *px = (const uint8_t *)bitmap;
+    for (uint32_t y = rect->top; y <= rect->bottom && y < io->h; y++) {
+        for (uint32_t x = rect->left; x <= rect->right && x < io->w; x++) {
+            int r = px[0], g = px[1], b = px[2];
+            io->gray[(size_t)y * io->w + x] =
+                (uint8_t)((r * 77 + g * 150 + b * 29) >> 8);
+            px += 3;
+        }
+    }
+    return 1;
+}
+
+esp_err_t img_decode_jpeg_gray(const uint8_t *data, size_t len,
+                               uint32_t target_w, uint32_t target_h,
+                               bool prefer_ge, uint8_t **gray_out,
+                               uint32_t *w_out, uint32_t *h_out) {
+    if (!data || len == 0 || !gray_out || !w_out || !h_out) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    *gray_out = NULL;
+    *w_out = *h_out = 0;
+    jpg_io_t io = {.data = data, .len = len, .pos = 0};
+    JDEC *jd = heap_caps_malloc(sizeof(JDEC), MEM_PSRAM);
+    void *pool = heap_caps_malloc(JPG_POOL_BYTES, MEM_PSRAM);
+    if (!jd || !pool) {
+        heap_caps_free(jd);
+        heap_caps_free(pool);
+        return ESP_ERR_NO_MEM;
+    }
+    JRESULT r = jd_prepare(jd, jpg_in_cb, pool, JPG_POOL_BYTES, &io);
+    if (r != JDR_OK) {
+        heap_caps_free(jd);
+        heap_caps_free(pool);
+        if (r == JDR_FMT3 && prog_jpeg_is_sof2(data, len)) {
+            ESP_LOGI(TAG, "JPEG: SOF2 progressive — chuyen bo giai PSRAM");
+            return prog_jpeg_decode_gray(data, len, target_w, target_h,
+                                         prefer_ge, gray_out, w_out, h_out);
+        }
+        ESP_LOGE(TAG, "JPEG: jd_prepare loi %d", (int)r);
+        return ESP_FAIL;
+    }
+    BYTE scale = 0;
+    if (prefer_ge) {
+        while (scale < 3 &&
+               ((jd->width >> (scale + 1)) >= target_w &&
+                (jd->height >> (scale + 1)) >= target_h)) {
+            scale++;
+        }
+    } else {
+        while (scale < 3 &&
+               ((jd->width >> scale) > target_w ||
+                (jd->height >> scale) > target_h)) {
+            scale++;
+        }
+    }
+    while (scale < 3 &&
+           (uint64_t)(jd->width >> scale) * (uint64_t)(jd->height >> scale) >
+               IMG_GRAY_MAX_PIXELS) {
+        scale++;
+    }
+    io.w = jd->width >> scale;
+    io.h = jd->height >> scale;
+    if (io.w == 0 || io.h == 0 ||
+        (uint64_t)io.w * (uint64_t)io.h > IMG_GRAY_MAX_PIXELS) {
+        heap_caps_free(jd);
+        heap_caps_free(pool);
+        return ESP_ERR_INVALID_SIZE;
+    }
+    io.gray = heap_caps_malloc((size_t)io.w * io.h, MEM_PSRAM);
+    if (!io.gray) {
+        heap_caps_free(jd);
+        heap_caps_free(pool);
+        return ESP_ERR_NO_MEM;
+    }
+    memset(io.gray, 0xFF, (size_t)io.w * io.h);
+    r = jd_decomp(jd, jpg_out_cb, scale);
+    heap_caps_free(jd);
+    heap_caps_free(pool);
+    if (r != JDR_OK) {
+        ESP_LOGE(TAG, "JPEG: jd_decomp loi %d", (int)r);
+        heap_caps_free(io.gray);
+        return ESP_FAIL;
+    }
+    *gray_out = io.gray;
+    *w_out = io.w;
+    *h_out = io.h;
+    ESP_LOGI(TAG, "JPEG: giai ma OK %lux%lu (scale 1/%d)",
+             (unsigned long)io.w, (unsigned long)io.h, 1 << scale);
+    return ESP_OK;
+}
+
+/* --- PNG qua png_gray (inflate = tinfl ROM, cap phat = PSRAM) --- */
+static int img_png_inflate(void *ctx, const uint8_t *in, size_t in_len,
+                           uint8_t *out, size_t out_len) {
+    (void)ctx;
+    return img_inflate_tinfl(in, in_len, out, out_len, true) == ESP_OK ? 0
+                                                                       : -1;
+}
+
+static void *img_png_alloc(void *ctx, size_t n) {
+    (void)ctx;
+    return heap_caps_malloc(n, MEM_PSRAM);
+}
+
+static void img_png_free(void *ctx, void *p) {
+    (void)ctx;
+    heap_caps_free(p);
+}
+
+esp_err_t img_decode_png_gray(const uint8_t *data, size_t len,
+                              uint8_t **gray_out, uint32_t *w_out,
+                              uint32_t *h_out) {
+    if (!data || len == 0 || !gray_out || !w_out || !h_out) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    *gray_out = NULL;
+    *w_out = *h_out = 0;
+    png_gray_t img;
+    png_err_t err = png_decode_gray(data, len, img_png_inflate, NULL,
+                                    img_png_alloc, img_png_free, NULL, &img);
+    if (err != PNG_OK) {
+        ESP_LOGE(TAG, "PNG: giai ma loi %s", png_err_name(err));
+        if (err == PNG_ERR_INTERLACED) return ESP_ERR_NOT_SUPPORTED;
+        if (err == PNG_ERR_NOMEM) return ESP_ERR_NO_MEM;
+        return ESP_FAIL;
+    }
+    *gray_out = img.gray;
+    *w_out = img.w;
+    *h_out = img.h;
+    ESP_LOGI(TAG, "PNG: giai ma OK %lux%lu",
+             (unsigned long)img.w, (unsigned long)img.h);
+    return ESP_OK;
+}
+
+static int sample_gray_pixel(const uint8_t *src, uint32_t w, uint32_t h,
+                             uint32_t sx0, uint32_t sy0,
+                             uint32_t sw, uint32_t sh,
+                             int ow, int oh, int x, int y) {
+    if (sw >= (uint32_t)ow && sh >= (uint32_t)oh) {
+        uint32_t ix0 = sx0 + (uint32_t)((uint64_t)x * sw / (uint32_t)ow);
+        uint32_t ix1 = sx0 + (uint32_t)((uint64_t)(x + 1) * sw / (uint32_t)ow);
+        uint32_t iy0 = sy0 + (uint32_t)((uint64_t)y * sh / (uint32_t)oh);
+        uint32_t iy1 = sy0 + (uint32_t)((uint64_t)(y + 1) * sh / (uint32_t)oh);
+        if (ix1 <= ix0) ix1 = ix0 + 1;
+        if (iy1 <= iy0) iy1 = iy0 + 1;
+        if (ix1 > w) ix1 = w;
+        if (iy1 > h) iy1 = h;
+        uint32_t sum = 0;
+        uint32_t cnt = 0;
+        for (uint32_t sy = iy0; sy < iy1; sy++) {
+            const uint8_t *row = src + (size_t)sy * w;
+            for (uint32_t sx = ix0; sx < ix1; sx++) {
+                sum += row[sx];
+                cnt++;
+            }
+        }
+        return cnt ? (int)(sum / cnt) : 255;
+    }
+    uint64_t gx256 = ((uint64_t)sx0 << 8) +
+                     (ow > 1 && sw > 1
+                          ? (uint64_t)x * ((sw - 1) << 8) / (uint32_t)(ow - 1)
+                          : 0);
+    uint64_t gy256 = ((uint64_t)sy0 << 8) +
+                     (oh > 1 && sh > 1
+                          ? (uint64_t)y * ((sh - 1) << 8) / (uint32_t)(oh - 1)
+                          : 0);
+    uint32_t px0 = (uint32_t)(gx256 >> 8);
+    uint32_t py0 = (uint32_t)(gy256 >> 8);
+    if (px0 >= w) px0 = w - 1;
+    if (py0 >= h) py0 = h - 1;
+    uint32_t px1 = (px0 + 1 < w) ? px0 + 1 : px0;
+    uint32_t py1 = (py0 + 1 < h) ? py0 + 1 : py0;
+    int fx = (int)(gx256 & 0xFF);
+    int fy = (int)(gy256 & 0xFF);
+    int v00 = src[(size_t)py0 * w + px0];
+    int v10 = src[(size_t)py0 * w + px1];
+    int v01 = src[(size_t)py1 * w + px0];
+    int v11 = src[(size_t)py1 * w + px1];
+    int top = v00 * (256 - fx) + v10 * fx;
+    int bot = v01 * (256 - fx) + v11 * fx;
+    return (top * (256 - fy) + bot * fy + 32768) >> 16;
+}
+
+void img_render_gray_fs4(const uint8_t *src, uint32_t w, uint32_t h,
+                         uint32_t sx0, uint32_t sy0,
+                         uint32_t sw, uint32_t sh,
+                         int ow, int oh,
+                         fb_t *fb, int ox, int oy,
+                         uint8_t *out_4bpp) {
+    if (!src || w == 0 || h == 0 || ow <= 0 || oh <= 0) {
+        return;
+    }
+    int16_t *err_buf = heap_caps_calloc((size_t)(ow + 2) * 2,
+                                        sizeof(int16_t), MEM_PSRAM);
+    int16_t *err_cur = err_buf;
+    int16_t *err_next = err_buf ? err_buf + (ow + 2) : NULL;
+    size_t row_stride = (size_t)(ow + 1) / 2;
+    if (out_4bpp) {
+        memset(out_4bpp, 0xFF, row_stride * (size_t)oh);
+    }
+
+    for (int y = 0; y < oh; y++) {
+        if (err_next) {
+            memset(err_next, 0, (size_t)(ow + 2) * sizeof(int16_t));
+        }
+        bool ltr = (y & 1) == 0;
+        int x_start = ltr ? 0 : ow - 1;
+        int x_end = ltr ? ow : -1;
+        int dir = ltr ? 1 : -1;
+        for (int x = x_start; x != x_end; x += dir) {
+            int s = sample_gray_pixel(src, w, h, sx0, sy0, sw, sh, ow, oh, x, y);
+            int v = s + (err_cur ? err_cur[x + 1] : 0);
+            if (v < 0) v = 0;
+            if (v > 255) v = 255;
+            int q = (v * 15 + 127) / 255;
+            if (err_cur && err_next) {
+                int e = v - q * 17;
+                int e7 = (e * 7) / 16;
+                int e3 = (e * 3) / 16;
+                int e5 = (e * 5) / 16;
+                int e1 = e - e7 - e3 - e5;
+                err_cur[x + dir + 1] += (int16_t)e7;
+                err_next[x - dir + 1] += (int16_t)e3;
+                err_next[x + 1] += (int16_t)e5;
+                err_next[x + dir + 1] += (int16_t)e1;
+            }
+            if (fb) {
+                fb_set_pixel(fb, ox + x, oy + y, (uint8_t)q);
+            }
+            if (out_4bpp) {
+                uint8_t *p = &out_4bpp[(size_t)y * row_stride + (size_t)x / 2];
+                if (x & 1) {
+                    *p = (uint8_t)((*p & 0x0F) | ((q & 0x0F) << 4));
+                } else {
+                    *p = (uint8_t)((*p & 0xF0) | (q & 0x0F));
+                }
+            }
+        }
+        if (err_buf) {
+            int16_t *tmp = err_cur;
+            err_cur = err_next;
+            err_next = tmp;
+        }
+    }
+    heap_caps_free(err_buf);
+}
+
+void img_crop_fill_region(uint32_t w, uint32_t h, int bw, int bh,
+                          uint32_t *sx0, uint32_t *sy0,
+                          uint32_t *sw, uint32_t *sh) {
+    uint64_t cw = w, ch = h, cx0 = 0, cy0 = 0;
+    if ((uint64_t)w * (uint32_t)bh > (uint64_t)h * (uint32_t)bw) {
+        cw = (uint64_t)h * (uint32_t)bw / (uint32_t)bh;
+        if (cw == 0) cw = 1;
+        cx0 = (w - cw) / 2;
+    } else {
+        ch = (uint64_t)w * (uint32_t)bh / (uint32_t)bw;
+        if (ch == 0) ch = 1;
+        cy0 = (h - ch) / 2;
+    }
+    *sx0 = (uint32_t)cx0;
+    *sy0 = (uint32_t)cy0;
+    *sw = (uint32_t)cw;
+    *sh = (uint32_t)ch;
+}
+
+void img_render_gray_fit(fb_t *fb, const uint8_t *gray, uint32_t w,
+                         uint32_t h, ui_rect_t box, bool allow_upscale,
+                         bool draw_border) {
+    if (!fb || !gray || w == 0 || h == 0 || box.w <= 0 || box.h <= 0) {
+        return;
+    }
+    uint32_t ow = w, oh = h;
+    if (allow_upscale || ow > (uint32_t)box.w || oh > (uint32_t)box.h) {
+        if ((uint64_t)w * (uint32_t)box.h > (uint64_t)h * (uint32_t)box.w) {
+            ow = (uint32_t)box.w;
+            oh = (uint32_t)((uint64_t)h * (uint32_t)box.w / w);
+        } else {
+            oh = (uint32_t)box.h;
+            ow = (uint32_t)((uint64_t)w * (uint32_t)box.h / h);
+        }
+        if (ow == 0) ow = 1;
+        if (oh == 0) oh = 1;
+    }
+    int ox = box.x + (box.w - (int)ow) / 2;
+    int oy = box.y + (box.h - (int)oh) / 2;
+    img_render_gray_fs4(gray, w, h, 0, 0, w, h, (int)ow, (int)oh, fb, ox, oy,
+                        NULL);
+    if (draw_border) {
+        fb_draw_rect(fb, ox - 1, oy - 1, (int)ow + 2, (int)oh + 2, 1, 8);
+    }
+}

@@ -1,0 +1,39 @@
+# Build artifacts and generated files (ESP-IDF / tiles_skel)
+build/
+build-*/
+managed_components/
+sdkconfig
+sdkconfig.old
+dependencies.lock.bak
+out/
+
+# Compiled host tests
+work-gd2/tiles_skel/test/host_test
+work-gd2/tiles_skel/test/host_test_ime
+work-gd2/tiles_skel/test/host_test_mirrorplan
+work-gd2/tiles_skel/test/host_test_syncplan
+work-gd2/tiles_skel/test/host_test_font
+work-gd2/tiles_skel/test/host_test_md5
+work-gd2/tiles_skel/test/host_test_ttf
+work-gd2/tiles_skel/test/host_test_devcode
+*.o
+*.a
+*.elf
+*.bin
+*.map
+
+# Local logs and device secrets/configs
+bootlog*.txt
+build*.log
+set-target.log
+log-*.txt
+wifi.txt
+portal.txt
+fwupdate.txt
+onedrive.txt
+
+# OS / editor
+.DS_Store
+*.swp
+.vscode/
+.idea/

@@ -1,0 +1,18 @@
+# Bang phan vung tiles_skel — GĐ5-B: chuyen sang bo cuc OTA 2 slot
+# de cap nhat firmware qua WiFi (otaupd.c). Flash 16 MB.
+#   nvs giu NGUYEN offset/size (0x9000/0x6000) -> cai dat + vi tri
+#   doc + prefs trong NVS khong mat khi flash lai bang bo cuc moi.
+#   phy_init bo (du lieu PHY nam trong app: CONFIG_ESP_PHY_INIT_DATA_
+#   IN_PARTITION khong bat), lay cho cho otadata 0x2000 tai 0xf000.
+#   ota_0 @0x20000, ota_1 @0x620000 — moi slot 6M (bin hien tai
+#   ~1.9M, bien tang truong >3 lan). Cuoi ota_1 = 0xC20000, con du
+#   ~3.9M o cuoi flash chua dung.
+# HE QUA FLASH LAN DAU: phai flash partition-table moi (0x8000) +
+# app vao ota_0 (0x20000, KHONG con 0x10000) + XOA otadata
+# (0xf000, 0x2000) ve 0xFF — vung nay truoc day la dau app factory
+# cu, de nguyen bootloader co the doc nham thanh otadata hong.
+# Name,   Type, SubType, Offset,  Size,   Flags
+nvs,      data, nvs,     0x9000,  0x6000,
+otadata,  data, ota,     0xf000,  0x2000,
+ota_0,    app,  ota_0,   0x20000, 6M,
+ota_1,    app,  ota_1,   0x620000, 6M,

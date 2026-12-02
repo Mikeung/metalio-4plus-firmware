@@ -1,0 +1,240 @@
+<h3>Đồng bộ thư mục</h3>
+<p>Chọn nhiều sách trên điện thoại (hoặc cả thư mục) — máy đối chiếu
+với sách đang có, dựng kế hoạch và hỏi bạn xử lý từng file. Không
+có gì bị đẩy/ghi đè/xoá cho tới khi bạn bấm <b>Thực hiện</b>.</p>
+<div class="grp"><input type="file" id="syncFiles" multiple></div>
+<div class="grp"><label>Hoặc chọn cả thư mục (Android Chrome hỗ trợ):
+<input type="file" id="syncDir" webkitdirectory></label></div>
+<div class="grp"><button id="btnPlan" type="button">Đối chiếu với máy</button></div>
+<div id="syncOut"></div>
+<script>
+var chosen = [];
+var planResp = null;
+function sha256Bytes(data) {
+  var K = [0x428a2f98,0x71374491,0xb5c0fbcf,0xe9b5dba5,0x3956c25b,0x59f111f1,0x923f82a4,0xab1c5ed5,0xd807aa98,0x12835b01,0x243185be,0x550c7dc3,0x72be5d74,0x80deb1fe,0x9bdc06a7,0xc19bf174,0xe49b69c1,0xefbe4786,0x0fc19dc6,0x240ca1cc,0x2de92c6f,0x4a7484aa,0x5cb0a9dc,0x76f988da,0x983e5152,0xa831c66d,0xb00327c8,0xbf597fc7,0xc6e00bf3,0xd5a79147,0x06ca6351,0x14292967,0x27b70a85,0x2e1b2138,0x4d2c6dfc,0x53380d13,0x650a7354,0x766a0abb,0x81c2c92e,0x92722c85,0xa2bfe8a1,0xa81a664b,0xc24b8b70,0xc76c51a3,0xd192e819,0xd6990624,0xf40e3585,0x106aa070,0x19a4c116,0x1e376c08,0x2748774c,0x34b0bcb5,0x391c0cb3,0x4ed8aa4a,0x5b9cca4f,0x682e6ff3,0x748f82ee,0x78a5636f,0x84c87814,0x8cc70208,0x90befffa,0xa4506ceb,0xbef9a3f7,0xc67178f2];
+  var H = [0x6a09e667,0xbb67ae85,0x3c6ef372,0xa54ff53a,0x510e527f,0x9b05688c,0x1f83d9ab,0x5be0cd19];
+  function rr(x, n) { return (x >>> n) | (x << (32 - n)); }
+  var len = data.length, bitLen = len * 8;
+  var paddedLen = Math.ceil((len + 9) / 64) * 64;
+  var buf = new Uint8Array(paddedLen);
+  buf.set(data);
+  buf[len] = 0x80;
+  var dv = new DataView(buf.buffer);
+  dv.setUint32(paddedLen - 4, bitLen >>> 0);
+  dv.setUint32(paddedLen - 8, Math.floor(bitLen / 4294967296));
+  var w = new Uint32Array(64);
+  for (var off = 0; off < paddedLen; off += 64) {
+    var t;
+    for (t = 0; t < 16; t++) w[t] = dv.getUint32(off + t * 4);
+    for (t = 16; t < 64; t++) {
+      var s0 = rr(w[t-15], 7) ^ rr(w[t-15], 18) ^ (w[t-15] >>> 3);
+      var s1 = rr(w[t-2], 17) ^ rr(w[t-2], 19) ^ (w[t-2] >>> 10);
+      w[t] = (w[t-16] + s0 + w[t-7] + s1) | 0;
+    }
+    var a=H[0], b=H[1], c=H[2], d=H[3], e=H[4], f=H[5], g=H[6], h=H[7];
+    for (t = 0; t < 64; t++) {
+      var S1 = rr(e, 6) ^ rr(e, 11) ^ rr(e, 25);
+      var ch = (e & f) ^ (~e & g);
+      var t1 = (h + S1 + ch + K[t] + w[t]) | 0;
+      var S0 = rr(a, 2) ^ rr(a, 13) ^ rr(a, 22);
+      var mj = (a & b) ^ (a & c) ^ (b & c);
+      var t2 = (S0 + mj) | 0;
+      h = g; g = f; f = e; e = (d + t1) | 0;
+      d = c; c = b; b = a; a = (t1 + t2) | 0;
+    }
+    H[0]=(H[0]+a)|0; H[1]=(H[1]+b)|0; H[2]=(H[2]+c)|0; H[3]=(H[3]+d)|0;
+    H[4]=(H[4]+e)|0; H[5]=(H[5]+f)|0; H[6]=(H[6]+g)|0; H[7]=(H[7]+h)|0;
+  }
+  var out = '';
+  for (var i = 0; i < 8; i++) {
+    var s = '0000000' + (H[i] >>> 0).toString(16);
+    out += s.slice(-8);
+  }
+  return out;
+}
+function sha256Hex(buf) {
+  if (window.crypto && crypto.subtle && crypto.subtle.digest) {
+    return crypto.subtle.digest('SHA-256', buf).then(function (h) {
+      var u = new Uint8Array(h), s = '';
+      for (var i = 0; i < u.length; i++) {
+        var t = u[i].toString(16);
+        s += (t.length < 2 ? '0' : '') + t;
+      }
+      return s;
+    });
+  }
+  return Promise.resolve(sha256Bytes(new Uint8Array(buf)));
+}
+function fileBuf(f) {
+  if (f.arrayBuffer) return f.arrayBuffer();
+  return new Promise(function (res, rej) {
+    var rd = new FileReader();
+    rd.onload = function () { res(rd.result); };
+    rd.onerror = function () { rej(rd.error); };
+    rd.readAsArrayBuffer(f);
+  });
+}
+function esc(s) {
+  return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+}
+function collect() {
+  chosen = [];
+  var seen = {};
+  function addList(list) {
+    for (var i = 0; i < list.length; i++) {
+      var f = list[i], nm = f.name;
+      if (!/\.(epub|txt)$/i.test(nm)) continue;
+      var key = nm + '|' + f.size;
+      if (seen[key]) continue;
+      seen[key] = 1;
+      chosen.push({ file: f, name: nm });
+    }
+  }
+  addList(document.getElementById('syncFiles').files);
+  var d = document.getElementById('syncDir');
+  if (d && d.files) addList(d.files);
+}
+function doPlan() {
+  collect();
+  var out = document.getElementById('syncOut');
+  if (!chosen.length) {
+    out.innerHTML = '<p>Chưa chọn file .epub/.txt nào.</p>';
+    return;
+  }
+  out.innerHTML = '<p>Đang tính mã băm ' + chosen.length + ' file…</p>';
+  var entries = [];
+  var chain = Promise.resolve();
+  chosen.forEach(function (c) {
+    chain = chain.then(function () {
+      return fileBuf(c.file).then(function (buf) {
+        return sha256Hex(buf);
+      }).then(function (hex) {
+        entries.push({ name: c.name, size: c.file.size, sha256: hex });
+      });
+    });
+  });
+  chain.then(function () {
+    return fetch('/sync/plan', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ files: entries })
+    });
+  }).then(function (r) { return r.json(); })
+    .then(function (plan) { planResp = plan; renderPlan(); })
+    .catch(function (e) {
+      out.innerHTML = '<p>Lỗi đối chiếu: ' + esc('' + e) + '</p>';
+    });
+}
+function statusText(st) {
+  if (st === 'new') return 'Mới — chưa có trên máy';
+  if (st === 'same') return 'Đã có, giống hệt';
+  if (st === 'different') return 'Đã có, khác nội dung';
+  if (st === 'device_only') return 'Chỉ có trên máy';
+  return 'Tên file không hợp lệ';
+}
+function selHtml(kind, idx) {
+  if (kind === 'new') {
+    return '<select data-kind="new" data-i="' + idx + '">' +
+      '<option value="push" selected>Đẩy lên máy</option>' +
+      '<option value="skip">Bỏ qua</option></select>';
+  }
+  if (kind === 'different') {
+    return '<select data-kind="different" data-i="' + idx + '">' +
+      '<option value="keep" selected>Giữ bản trên máy</option>' +
+      '<option value="overwrite">Ghi đè bằng bản điện thoại</option>' +
+      '<option value="delete">Xoá khỏi máy</option></select>';
+  }
+  if (kind === 'device_only') {
+    return '<select data-kind="device_only" data-i="' + idx + '">' +
+      '<option value="keep" selected>Giữ lại</option>' +
+      '<option value="delete">Xoá khỏi máy</option></select>';
+  }
+  return '—';
+}
+function applyAll(kind, val) {
+  var sels = document.querySelectorAll('select[data-kind="' + kind + '"]');
+  for (var i = 0; i < sels.length; i++) sels[i].value = val;
+}
+function renderPlan() {
+  var out = document.getElementById('syncOut');
+  var h = '<h4>Kế hoạch đồng bộ</h4>';
+  h += '<div class="grp">Áp dụng nhanh: ' +
+    '<button type="button" onclick="applyAll(\'new\',\'push\')">Mọi file mới: Đẩy lên</button> ' +
+    '<button type="button" onclick="applyAll(\'different\',\'overwrite\')">Mọi file khác: Ghi đè</button> ' +
+    '<button type="button" onclick="applyAll(\'different\',\'keep\')">Mọi file khác: Giữ bản máy</button> ' +
+    '<button type="button" onclick="applyAll(\'device_only\',\'delete\')">Chỉ có trên máy: Xoá hết</button> ' +
+    '<button type="button" onclick="applyAll(\'device_only\',\'keep\')">Chỉ có trên máy: Giữ hết</button></div>';
+  h += '<table>';
+  planResp.files.forEach(function (f, i) {
+    h += '<tr><td>' + esc(f.name) + '</td><td>' + statusText(f.status) +
+      '</td><td>' + selHtml(f.status, i) + '</td></tr>';
+  });
+  planResp.device_only.forEach(function (f, i) {
+    h += '<tr><td>' + esc(f.name) + '</td><td>' +
+      statusText('device_only') + ' (' +
+      Math.round(f.size / 1024) + ' KB)</td><td>' +
+      selHtml('device_only', i) + '</td></tr>';
+  });
+  h += '</table>';
+  h += '<div class="grp"><button type="button" id="btnExec" ' +
+    'onclick="doExec()">Thực hiện các lựa chọn trên</button></div>';
+  h += '<div id="execOut"></div>';
+  out.innerHTML = h;
+}
+function doExec() {
+  var btn = document.getElementById('btnExec');
+  btn.disabled = true;
+  var out = document.getElementById('execOut');
+  var results = [];
+  function note(name, msg) {
+    results.push(esc(name) + ': ' + msg);
+    out.innerHTML = '<p>' + results.join('<br>') + '</p>';
+  }
+  var byName = {};
+  chosen.forEach(function (c) { byName[c.name] = c.file; });
+  var sels = document.querySelectorAll('select[data-kind]');
+  var chain = Promise.resolve();
+  for (var i = 0; i < sels.length; i++) {
+    (function (sel) {
+      var kind = sel.getAttribute('data-kind');
+      var idx = parseInt(sel.getAttribute('data-i'), 10);
+      var val = sel.value;
+      var item = (kind === 'device_only') ? planResp.device_only[idx]
+                                          : planResp.files[idx];
+      var name = item.name;
+      if (val === 'push' || val === 'overwrite') {
+        chain = chain.then(function () {
+          var fd = new FormData();
+          fd.append('file', byName[name], name);
+          return fetch('/upload', { method: 'POST', body: fd,
+            redirect: 'manual' }).then(function (r) {
+            if (r.type === 'opaqueredirect' || r.ok) {
+              note(name, 'đã đẩy lên máy');
+            } else {
+              note(name, 'đẩy LỖI (' + r.status + ')');
+            }
+          }).catch(function (e) { note(name, 'đẩy LỖI ' + e); });
+        });
+      } else if (val === 'delete') {
+        chain = chain.then(function () {
+          return fetch('/delete', { method: 'POST',
+            headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+            body: 'name=' + encodeURIComponent(name),
+            redirect: 'manual' }).then(function (r) {
+            if (r.type === 'opaqueredirect' || r.ok) {
+              note(name, 'đã xoá khỏi máy');
+            } else {
+              note(name, 'xoá LỖI (' + r.status + ')');
+            }
+          }).catch(function (e) { note(name, 'xoá LỖI ' + e); });
+        });
+      }
+    })(sels[i]);
+  }
+  chain.then(function () {
+    note('—', 'Xong. Tải lại trang để xem thư viện mới nhất.');
+    btn.disabled = false;
+  });
+}
+document.getElementById('btnPlan').addEventListener('click', doPlan);
+</script>

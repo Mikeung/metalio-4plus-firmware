@@ -1,0 +1,123 @@
+# sdkconfig.defaults — Metalio E-Ink 4 Plus (GD1 khung)
+# So lieu phan cung tu boot log stock (BAO-CAO-PHAN-CUNG-GD0.md).
+# Cac dong danh dau VERIFY-IDF61 phai doi chieu ten/kha nang voi ESP-IDF 6.1.
+
+# --- Target: ESP32-S31 ---
+CONFIG_IDF_TARGET="esp32s31"
+
+# --- Flash 16 MB, DIO @ 80 MHz (boot log stock) ---
+CONFIG_ESPTOOLPY_FLASHSIZE_16MB=y
+CONFIG_ESPTOOLPY_FLASHSIZE="16MB"
+CONFIG_ESPTOOLPY_FLASHMODE_DIO=y
+CONFIG_ESPTOOLPY_FLASHFREQ_80M=y
+
+# --- CPU 320 MHz (boot log stock) ---
+# VERIFY-IDF61: ten tuy chon tan so CPU tren S31.
+CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ_320=y
+
+# --- PSRAM 16 MB AP octal X8 @ 200 MHz (boot log stock) ---
+CONFIG_SPIRAM=y
+# VERIFY-IDF61: ten tuy chon mode OCT + muc toc do 200M tren ESP32-S31.
+CONFIG_SPIRAM_MODE_OCT=y
+CONFIG_SPIRAM_SPEED_200M=y
+CONFIG_SPIRAM_USE_MALLOC=y
+
+# --- Bang phan vung: GD1 tam dung bang mac dinh cua IDF (single app). ---
+# Stock dung layout rieng (ota_0/ota_1/resources/font_data/model) — se
+# phan anh lai o giai doan sau, khong dua vao ban flash dau.
+CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y
+
+# --- Log mac dinh muc INFO qua console UART (GPIO 59/58 theo stock) ---
+CONFIG_LOG_DEFAULT_LEVEL_INFO=y
+
+# --- tiles_skel (GD2): bang phan vung rieng (app 6M, chua font nhung) ---
+CONFIG_PARTITION_TABLE_CUSTOM=y
+CONFIG_PARTITION_TABLE_FILENAME="partitions.csv"
+
+# --- Task WDT: PANIC nhu display_test (GĐ1) — treo la reset chip that,
+# khong de rail panel bat vo dinh; rail watchdog la lop cat 45 s. ---
+CONFIG_ESP_TASK_WDT_PANIC=y
+
+# --- GĐ3-A: FATFS ten dai + API UTF-8 (ten sach tieng Viet tren the) ---
+CONFIG_FATFS_API_ENCODING_UTF_8=y
+
+# --- GĐ5-B: trinh duyet hien dai gui POST /upload kem nhieu header (>1024 B) ---
+CONFIG_HTTPD_MAX_REQ_HDR_LEN=2048
+
+# --- GĐ4-B: USB Mass Storage qua managed component esp_tinyusb ---
+CONFIG_TINYUSB_MSC_ENABLED=y
+# Tat debug TinyUSB (mac dinh IDF la 1 -> TU_LOG1 goi esp_rom_printf bo qua
+# esp_log_level_set, de nghen FIFO USB_SERIAL_JTAG khi GPIO36=LOW).
+CONFIG_TINYUSB_DEBUG_LEVEL=0
+# esp_tinyusb 2.3.0 chi phoi TINYUSB_EVENT_SUSPENDED/RESUMED khi bat 2 co nay.
+CONFIG_TINYUSB_SUSPEND_CALLBACK=y
+CONFIG_TINYUSB_RESUME_CALLBACK=y
+CONFIG_TINYUSB_DESC_MANUFACTURER_STRING="Metalio"
+CONFIG_TINYUSB_DESC_PRODUCT_STRING="Metalio E-Ink 4 Plus"
+CONFIG_TINYUSB_DESC_MSC_STRING="Metalio E-Ink 4 Plus"
+
+# --- GĐ5-A: HTTPS (esp_http_client + goi chung thu goc) ---
+CONFIG_ESP_HTTP_CLIENT_ENABLE_HTTPS=y
+CONFIG_MBEDTLS_CERTIFICATE_BUNDLE=y
+CONFIG_MBEDTLS_CERTIFICATE_BUNDLE_DEFAULT_FULL=y
+
+# --- GĐ5-C: Bluetooth LE — NimBLE central (S31 chi co BLE) ---
+CONFIG_BT_ENABLED=y
+CONFIG_BT_NIMBLE_ENABLED=y
+CONFIG_BT_NIMBLE_NVS_PERSIST=y
+CONFIG_BT_NIMBLE_MAX_BONDS=8
+
+# --- Lane BLE-fix (28/11): controller init chet ESP_ERR_NO_MEM (257) ---
+# r_ble_controller_init cap phat cac pool LL theo syscfg NimBLE
+# (ble_user_cfg.h): so ket noi + pool ACL/EVT cua controller lay thang
+# tu cac CONFIG_BT_NIMBLE_* duoi day. RAM noi cua may rat chat sau khi
+# WiFi + httpd chay (cung goc voi loi ghi the SD: het DMA/heap noi).
+# btui chi bao gio noi 1 thiet bi tai mot thoi diem (tu choi ket noi
+# thu 2) nen giam cac pool ve muc dung thuc te, va dua bo nho host
+# NimBLE ra PSRAM (16 MB) thay vi RAM noi.
+CONFIG_BT_NIMBLE_MAX_CONNECTIONS=2
+CONFIG_BT_NIMBLE_TRANSPORT_ACL_FROM_LL_COUNT=12
+CONFIG_BT_NIMBLE_TRANSPORT_EVT_COUNT=20
+CONFIG_BT_NIMBLE_TRANSPORT_EVT_DISCARD_COUNT=6
+CONFIG_BT_NIMBLE_MEM_ALLOC_MODE_EXTERNAL=y
+CONFIG_ESP_MAIN_TASK_STACK_SIZE=12288
+
+# --- Lane SoftAP-crash (28/11): phat AP khi sach lon dang mo lam ---
+# driver WiFi bao "alloc eb len=752 type=4 fail" roi crash Guru
+# Meditation (tai lap 2/2). Heap noi cua may rat chat va phan manh
+# sau khi mo sach lon (do duoc free=92215, largest block chi 31744),
+# trong khi esp_wifi_init/start la dot cap phat RAM noi lon nhat cua
+# he thong. Giam pool buffer WiFi ve muc vua nhu cau that (1 dien
+# thoai noi AP / 1 client STA, chuyen file epub vai tram KB):
+# static RX la phan cap phat ngay luc init/start nen cat mang y
+# nghia nhat (10 -> 6, tiet kiem ~4 x 1,6 KB); hai tran dynamic
+# 32 -> 16 chi gioi han dinh, khong cap phat truoc. Kem theo sua o
+# main: dong sach dang mo truoc khi phat SoftAP. Khong dung AMPDU
+# (thi nghiem rieng cua lane WiFi STA) va khong doi PS/hold STA.
+CONFIG_ESP_WIFI_STATIC_RX_BUFFER_NUM=6
+CONFIG_ESP_WIFI_DYNAMIC_TX_BUFFER_NUM=16
+
+# Mike 01/12: buffer WiFi/lwIP trong RAM noi het cho (fail_oom) -> SoftAP khong tra DHCP.
+# Hang Metalio + dpReader deu dat PSRAM cho WiFi/lwIP.
+CONFIG_SPIRAM_TRY_ALLOCATE_WIFI_LWIP=y
+CONFIG_SPIRAM_MALLOC_RESERVE_INTERNAL=65536
+# Bo dem WiFi theo dpReader/hang (WiFi o PSRAM)
+CONFIG_ESP_WIFI_CACHE_TX_BUFFER_NUM=4
+CONFIG_ESP_WIFI_RX_BA_WIN=12
+CONFIG_ESP_WIFI_DYNAMIC_RX_BUFFER_NUM=32
+CONFIG_ESP_WIFI_TX_BA_WIN=64
+CONFIG_ESP_WIFI_STATIC_TX_BUFFER=y
+CONFIG_ESP_WIFI_STATIC_TX_BUFFER_NUM=6
+CONFIG_ESP_WIFI_MGMT_SBUF_NUM=16
+
+# Cac tuy chon da chinh trong sdkconfig (menuconfig) nhung chua ghi vao day —
+# thieu thi build tu cay sach ra -Og va loi -Werror=format-truncation (sleepui.c).
+CONFIG_COMPILER_OPTIMIZATION_PERF=y
+CONFIG_LWIP_TCP_OOSEQ_MAX_PBUFS=4
+CONFIG_MBEDTLS_EXTERNAL_MEM_ALLOC=y
+# CONFIG_MBEDTLS_HARDWARE_AES is not set
+# CONFIG_MBEDTLS_HARDWARE_SHA is not set
+CONFIG_WIFI_RMT_IRAM_OPT=y
+CONFIG_WIFI_RMT_RX_IRAM_OPT=y
+CONFIG_WIFI_RMT_RX_BA_WIN=6
+CONFIG_WIFI_RMT_STATIC_RX_BUFFER_NUM=10
