@@ -37,6 +37,12 @@ esp_err_t img_decode_png_gray(const uint8_t *data, size_t len,
                               uint8_t **gray_out, uint32_t *w_out,
                               uint32_t *h_out);
 
+// Giai ma BMP khong nen (1/4/8 bit bang mau, 24/32 bit) ra anh xam 8-bit
+// trong PSRAM (`heap_caps_free` de giai phong).
+esp_err_t img_decode_bmp_gray(const uint8_t *data, size_t len,
+                              uint8_t **gray_out, uint32_t *w_out,
+                              uint32_t *h_out);
+
 // Tinh vung cat can giua trong anh (w x h) khop ti le khung (bw x bh).
 void img_crop_fill_region(uint32_t w, uint32_t h, int bw, int bh,
                           uint32_t *sx0, uint32_t *sy0,

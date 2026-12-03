@@ -214,7 +214,12 @@ static void cover_info_bands(fb_t *fb, int tz_offset_h) {
     } else {
         snprintf(pin, sizeof(pin), "Pin —");
     }
-    snprintf(line, sizeof(line), "%s  ·  Đã đọc %d%%", pin, reader_percent());
+    if (reader_is_open()) {
+        snprintf(line, sizeof(line), "%s  ·  Đã đọc %d%%", pin,
+                 reader_percent());
+    } else {
+        snprintf(line, sizeof(line), "%s", pin);
+    }
     band_line(fb, &vi_bold_17, FB_H - bot, bot, line, false);
     ESP_LOGI(TAG, "man hinh ngu [bia]: dai trang tren %d / duoi %d px",
              top, bot);
@@ -333,7 +338,7 @@ static bool is_supported_img_ext(const char *name) {
     const char *dot = strrchr(name, '.');
     if (!dot) return false;
     return strcasecmp(dot, ".png") == 0 || strcasecmp(dot, ".jpg") == 0 ||
-           strcasecmp(dot, ".jpeg") == 0;
+           strcasecmp(dot, ".jpeg") == 0 || strcasecmp(dot, ".bmp") == 0;
 }
 
 static int cmp_ss_entry(const void *a, const void *b) {
@@ -398,6 +403,7 @@ static bool try_render_image_file(fb_t *fb, const char *full_path) {
     static const uint8_t PNG_SIG[8] = {137, 80, 78, 71, 13, 10, 26, 10};
     bool is_png = (len >= 8 && memcmp(buf, PNG_SIG, 8) == 0);
     bool is_jpg = (len >= 2 && buf[0] == 0xFF && buf[1] == 0xD8);
+    bool is_bmp = (len >= 2 && buf[0] == 'B' && buf[1] == 'M');
 
     uint8_t *gray = NULL;
     uint32_t gw = 0, gh = 0;
@@ -407,8 +413,10 @@ static bool try_render_image_file(fb_t *fb, const char *full_path) {
     } else if (is_jpg) {
         derr = img_decode_jpeg_gray(buf, len, FB_W, FB_H, true, &gray, &gw,
                                     &gh);
+    } else if (is_bmp) {
+        derr = img_decode_bmp_gray(buf, len, &gray, &gw, &gh);
     } else {
-        ESP_LOGW(TAG, "screensaver: \"%s\" khong phai PNG/JPEG hop le",
+        ESP_LOGW(TAG, "screensaver: \"%s\" khong phai PNG/JPEG/BMP hop le",
                  full_path);
     }
     /* Giai phong file nen truoc khi khu nhieu de tiet kiem PSRAM. */
@@ -431,7 +439,6 @@ static bool try_render_image_file(fb_t *fb, const char *full_path) {
 }
 
 static bool render_images_provider(fb_t *fb, int tz_offset_h) {
-    (void)tz_offset_h;
     if (library_ensure_mounted() != ESP_OK) {
         ESP_LOGW(TAG, "man hinh ngu [anh]: the SD chua mount — roi ve dong ho");
         return false;
@@ -500,6 +507,8 @@ static bool render_images_provider(fb_t *fb, int tz_offset_h) {
 
         if (try_render_image_file(fb, full)) {
             s_last_img_hash = fnv1a_32(list[idx].name);
+            /* 03/12 mem xin: ảnh riêng cũng hiện giờ/pin/% như bìa. */
+            cover_info_bands(fb, tz_offset_h);
             drawn = true;
             break;
         }

@@ -226,6 +226,76 @@ esp_err_t img_decode_png_gray(const uint8_t *data, size_t len,
     return ESP_OK;
 }
 
+/* 03/12: mem dùng ảnh .bmp làm màn hình ngủ. BMP không nén (BI_RGB)
+ * 1/4/8 bit có bảng màu, 24/32 bit; BI_BITFIELDS 32 bit coi như BGRA.
+ * Chiều cao âm = dòng lưu từ trên xuống. RLE/16 bit không hỗ trợ. */
+static uint32_t le32(const uint8_t *p) {
+    return p[0] | (p[1] << 8) | (p[2] << 16) | ((uint32_t)p[3] << 24);
+}
+
+static uint8_t bgr_gray(const uint8_t *q) {
+    return (uint8_t)((q[2] * 77 + q[1] * 150 + q[0] * 29) >> 8);
+}
+
+esp_err_t img_decode_bmp_gray(const uint8_t *data, size_t len,
+                              uint8_t **gray_out, uint32_t *w_out,
+                              uint32_t *h_out) {
+    if (!data || !gray_out || !w_out || !h_out) return ESP_ERR_INVALID_ARG;
+    *gray_out = NULL;
+    *w_out = *h_out = 0;
+    if (len < 54 || data[0] != 'B' || data[1] != 'M') return ESP_FAIL;
+    uint32_t off = le32(data + 10);
+    uint32_t hsz = le32(data + 14);
+    if (hsz < 40 || 14 + hsz > len) return ESP_ERR_NOT_SUPPORTED;
+    int32_t w = (int32_t)le32(data + 18);
+    int32_t h = (int32_t)le32(data + 22);
+    uint16_t bpp = data[28] | (data[29] << 8);
+    uint32_t comp = le32(data + 30);
+    uint32_t ncol = le32(data + 46);
+    bool top_down = h < 0;
+    if (top_down) h = -h;
+    if (w <= 0 || h <= 0 || w > 4096 || h > 4096) return ESP_ERR_NOT_SUPPORTED;
+    if (!(comp == 0 || (comp == 3 && bpp == 32)) ||
+        !(bpp == 1 || bpp == 4 || bpp == 8 || bpp == 24 || bpp == 32)) {
+        ESP_LOGW(TAG, "BMP: khong ho tro %u bit, nen %lu", bpp,
+                 (unsigned long)comp);
+        return ESP_ERR_NOT_SUPPORTED;
+    }
+    uint8_t pal[256];
+    if (bpp <= 8) {
+        uint32_t maxc = 1u << bpp;
+        if (ncol == 0 || ncol > maxc) ncol = maxc;
+        const uint8_t *pp = data + 14 + hsz;
+        if (pp + ncol * 4 > data + len) return ESP_FAIL;
+        for (uint32_t i = 0; i < 256; i++) {
+            pal[i] = i < ncol ? bgr_gray(pp + i * 4) : 0;
+        }
+    }
+    size_t stride = (((size_t)w * bpp + 31) / 32) * 4;
+    if (off > len || stride * (size_t)h > len - off) return ESP_FAIL;
+    uint8_t *g = heap_caps_malloc((size_t)w * h, MEM_PSRAM);
+    if (!g) return ESP_ERR_NO_MEM;
+    for (int32_t y = 0; y < h; y++) {
+        const uint8_t *row = data + off +
+                             stride * (size_t)(top_down ? y : h - 1 - y);
+        uint8_t *o = g + (size_t)y * w;
+        for (int32_t x = 0; x < w; x++) {
+            switch (bpp) {
+            case 1: o[x] = pal[(row[x >> 3] >> (7 - (x & 7))) & 1]; break;
+            case 4: o[x] = pal[(row[x >> 1] >> ((x & 1) ? 0 : 4)) & 15]; break;
+            case 8: o[x] = pal[row[x]]; break;
+            case 24: o[x] = bgr_gray(row + x * 3); break;
+            default: o[x] = bgr_gray(row + x * 4); break;
+            }
+        }
+    }
+    *gray_out = g;
+    *w_out = (uint32_t)w;
+    *h_out = (uint32_t)h;
+    ESP_LOGI(TAG, "BMP: giai ma OK %ldx%ld %u bit", (long)w, (long)h, bpp);
+    return ESP_OK;
+}
+
 static int sample_gray_pixel(const uint8_t *src, uint32_t w, uint32_t h,
                              uint32_t sx0, uint32_t sy0,
                              uint32_t sw, uint32_t sh,

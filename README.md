@@ -9,7 +9,7 @@ Firmware mã nguồn mở cho máy đọc sách **Metalio E-Ink 4 Plus** (SoC **
 ## Tính năng chính (Features)
 
 - **Giao diện tiếng Việt tối ưu cho E-Ink:** 4 tab theo tác vụ (*Đọc / Truyền sách / Thiết bị / Cài đặt*), điều hướng bằng cảm ứng (FT6336U) và phím vật lý / phím cảm ứng mặt trước (TCA9555 + BOOT), hỗ trợ bàn phím chạm EN / Telex / VNI.
-- **12 kiểu màn chính + Ngẫu nhiên mỗi lần thức (0.9.0):** 7 kiểu tab+ô (Tenor, Kindle, CrossPoint, Phòng tranh, Tối, PalmOS, BlackBerry) và 5 kiểu bố cục riêng một trang (Danh sách, Máy nhạc, Đồng hồ, Nhật báo, Terminal); mỗi kiểu một bộ icon mã nguồn mở riêng (Phosphor, Lucide, Material Symbols, Heroicons, Carbon, Tabler, Iconoir, Bootstrap, pixelarticons). Màn hình ngủ kiểu bìa sách có giờ, pin và % đã đọc.
+- **12 kiểu màn chính + Ngẫu nhiên mỗi lần thức (0.9.0):** 7 kiểu tab+ô (Tenor, Kindle, CrossPoint, Phòng tranh, Tối, PalmOS, BlackBerry) và 5 kiểu bố cục riêng một trang (Danh sách, Máy nhạc, Đồng hồ, Nhật báo, Terminal); mỗi kiểu một bộ icon mã nguồn mở riêng (Phosphor, Lucide, Material Symbols, Heroicons, Carbon, Tabler, Iconoir, Bootstrap, pixelarticons). Màn hình ngủ kiểu bìa sách có giờ, pin và % đã đọc; kiểu Ảnh lấy ảnh riêng PNG/JPEG/BMP trong thư mục `/Screensavers` của thẻ, cũng hiện giờ và pin (0.9.1).
 - **Đọc sách EPUB & TXT:** nạp theo chương tiết kiệm PSRAM, hỗ trợ ảnh bìa PNG/JPEG (kể cả JPEG progressive), tự chỉnh cỡ chữ, lề, giãn dòng, giãn chữ, nạp font `.ttf`/`.otf` từ `/sdcard/Fonts`.
 - **Tối ưu hiển thị E-Ink:** làm mới nhanh (waveform cắt gọn GC16-36 / GL16-37, lọc pha GL16 chống nháy đen, DU-8 cho gõ phím/tô sáng câu).
 - **Đọc to offline (TTS):** tích hợp engine `vtts` (tiếng Việt & tiếng Anh) qua loa ngoài (I2S + UART), tải gói giọng trực tiếp qua WiFi hoặc chép vào `/sdcard/tts/`.
@@ -43,13 +43,13 @@ Sản phẩm build nằm trong `work-gd2/tiles_skel/build/` (`tiles_skel.bin`, `
 
 ### 1. Nạp lần đầu (hoặc chuyển từ firmware khác sang bố cục phân vùng OTA 2 slot)
 
-**Không cần tự build:** tải sẵn 3 file của bản 0.9.0 từ portal rồi dùng thay cho các đường dẫn `build/...` trong lệnh bên dưới.
+**Không cần tự build:** tải sẵn 3 file của bản 0.9.1 từ portal rồi dùng thay cho các đường dẫn `build/...` trong lệnh bên dưới.
 
 | File | Địa chỉ nạp | SHA-256 |
 |---|---|---|
-| [metalio-0.9.0-bootloader.bin](https://metalio.special-equip.com/fw/metalio-0.9.0-bootloader.bin) | `0x2000` | `bcfa598d9b5ec5372677018f3b93315e910c62e1e66e84c94cc3620d34db7981` |
-| [metalio-0.9.0-partition-table.bin](https://metalio.special-equip.com/fw/metalio-0.9.0-partition-table.bin) | `0x8000` | `c8eda2ce6d1649ea39d6380f89870fe642ad4e69d390f6055d0fdfb2acbc9fa9` |
-| [metalio-0.9.0.bin](https://metalio.special-equip.com/fw/metalio-0.9.0.bin) | `0x20000` | `285df1c77012d33bd8db1bd2eeb91de549d7411b31bad67d41c01f859fcebd23` |
+| [metalio-0.9.1-bootloader.bin](https://metalio.special-equip.com/fw/metalio-0.9.1-bootloader.bin) | `0x2000` | `bcfa598d9b5ec5372677018f3b93315e910c62e1e66e84c94cc3620d34db7981` |
+| [metalio-0.9.1-partition-table.bin](https://metalio.special-equip.com/fw/metalio-0.9.1-partition-table.bin) | `0x8000` | `c8eda2ce6d1649ea39d6380f89870fe642ad4e69d390f6055d0fdfb2acbc9fa9` |
+| [metalio-0.9.1.bin](https://metalio.special-equip.com/fw/metalio-0.9.1.bin) | `0x20000` | `cdf48895d433e79db957b2cc3d20c422343cf79bfd01f7538825e2c96b8867f6` |
 
 *Prebuilt binaries (no toolchain needed): download the three files above and use them in place of the `build/...` paths below.*
 
