@@ -59,7 +59,9 @@
 #include "epub.h"
 #include "esp_err.h"
 #include "esp_heap_caps.h"
+#include "esp_attr.h"
 #include "esp_log.h"
+#include "esp_random.h"
 #include "esp_ota_ops.h"
 #include "esp_psram.h"
 #include "esp_rom_sys.h"
@@ -802,6 +804,30 @@ static void refresh_status_fields(void) {
              keyboard_saved_lang_label());
     snprintf(s_st.tz_line, sizeof(s_st.tz_line), "UTC%+d",
              s_settings.tz_offset_h);
+    if (s_settings.ui_theme == UI_THEME_RANDOM) {
+        snprintf(s_st.theme_line, sizeof(s_st.theme_line), "Ngẫu nhiên · %s",
+                 ui_theme_name(ui_get_theme()));
+    } else {
+        snprintf(s_st.theme_line, sizeof(s_st.theme_line), "%s",
+                 ui_theme_name(s_settings.ui_theme));
+    }
+}
+
+/* Mike 03/12: "random theme mỗi khi mở máy sau deep sleep". Thức dậy
+ * từ deep sleep là khởi động lại, nên bốc ở đây; RTC giữ kiểu lần
+ * trước để không bốc trùng hai lần liền. */
+static RTC_DATA_ATTR int8_t s_last_theme = -1;
+
+static void apply_ui_theme(void) {
+    int th = s_settings.ui_theme;
+    if (th == UI_THEME_RANDOM) {
+        th = (int)(esp_random() % UI_THEME_COUNT);
+        if (th == s_last_theme) th = (th + 1) % UI_THEME_COUNT;
+    }
+    s_last_theme = (int8_t)th;
+    ui_set_theme(th);
+    ESP_LOGI(TAG, "giao dien: %s (cai dat %u)", ui_theme_name(th),
+             (unsigned)s_settings.ui_theme);
 }
 
 /* Diem ve duy nhat theo page: cac trang khung GĐ2 qua ui_render, cac
@@ -2704,6 +2730,13 @@ static void handle_tap_dispatch(int x, int y, uint32_t tap_ms) {
             on_settings_changed("Man hinh ngu");
             render_current_page();
             present_page("cai dat: man hinh ngu");
+        } else if (act == HOME_ACT_CYCLE_THEME) {
+            s_settings.ui_theme =
+                (uint8_t)((s_settings.ui_theme + 1) % (UI_THEME_RANDOM + 1));
+            apply_ui_theme();
+            on_settings_changed("Giao dien");
+            render_current_page();
+            present_full("cai dat: giao dien");
         } else if (act == HOME_ACT_CYCLE_KBLANG) {
             keyboard_cycle_saved_lang();
             render_current_page();
@@ -3209,6 +3242,17 @@ static void handle_front_button(const input_event_t *evt) {
             }
             break;
         default:
+            /* Kieu hub (khong thanh day): Back o muc con -> ve trang
+             * chinh (tab Doc). */
+            if (s_st.page == PAGE_HOME && ui_theme_is_hub() &&
+                s_st.active_tab != TAB_DOC) {
+                s_st.tab_highlight[s_st.active_tab] = s_st.highlight;
+                s_st.active_tab = TAB_DOC;
+                s_st.origin_tab = TAB_DOC;
+                s_st.highlight = s_st.tab_highlight[TAB_DOC];
+                home_apply_tab_switch("phim Back: hub ve trang chinh");
+                return;
+            }
             /* PAGE_HOME (khong co Back), PAGE_KEYBOARD (ban phim tu
              * quan viec dong) — PAGE_READER da xu ly o tren. */
             ESP_LOGI(TAG, "phim mat truoc %s o trang %d: khong co "
@@ -3701,6 +3745,7 @@ void app_main(void) {
      * store_load_settings dien mac dinh thang 6.2 khi chua co du
      * lieu; settings_bind noi trang Cai dat vao dung struct nay. */
     store_load_settings(&s_settings);
+    apply_ui_theme();
     store_load_tts(s_tts_prefs.voice_id, sizeof(s_tts_prefs.voice_id),
                    &s_tts_prefs.speed_x100, &s_tts_prefs.volume,
                    &s_tts_prefs.highlight);

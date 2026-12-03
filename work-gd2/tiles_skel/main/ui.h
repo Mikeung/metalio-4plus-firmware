@@ -68,6 +68,7 @@ typedef enum {
     HOME_ACT_OPEN_RECENT,   // cham 1 o sach trong luoi Sach mo gan day (tab Doc)
     HOME_ACT_CYCLE_SLEEPSCR, // cham o Man hinh ngu tren tab Cai dat: doi che do
     HOME_ACT_CYCLE_KBLANG,   // cham o Ban phim tren tab Cai dat: doi EN/Telex/VNI
+    HOME_ACT_CYCLE_THEME,    // cham o Giao dien tren tab Cai dat: doi kieu man chinh
 } home_act_t;
 
 typedef struct {
@@ -192,9 +193,36 @@ typedef struct {
     char bt_line[48];       // trang thai Bluetooth 1 dong cho tab Thiet bi
     char kblang_line[24];   // kieu go ban phim ("EN" / "Telex" / "VNI")
     char tz_line[16];       // mui gio ("UTC+7")
+    char theme_line[32];    // kieu giao dien dang chon ("Kindle", "Ngẫu nhiên · Tối")
 } ui_state_t;
 
 void ui_state_init(ui_state_t *st);
+
+/* Kiểu màn chính (Mike 03/12): đổi thanh trạng thái, tab Đọc, thanh đáy.
+ * UI_THEME_RANDOM chỉ là giá trị cài đặt — main bốc một kiểu thật lúc
+ * khởi động rồi gọi ui_set_theme với kiểu đó. */
+enum {
+    UI_THEME_TENOR = 0,
+    UI_THEME_KINDLE,
+    UI_THEME_CROSSPOINT,
+    UI_THEME_GALLERY,
+    UI_THEME_DARK,
+    UI_THEME_PALM,
+    UI_THEME_BLACKBERRY,
+    /* 03/12 kiểu hub (không thanh đáy, trang chính tự dẫn sang các mục): */
+    UI_THEME_LIST,   /* Danh sách: chữ to, không icon (kiểu điện thoại tối giản) */
+    UI_THEME_PLAYER, /* Máy nhạc: thẻ đang đọc + danh sách đi sâu có › */
+    UI_THEME_CLOCK,  /* Đồng hồ: số giờ lớn + 4 công tắc + 4 nút tròn */
+    UI_THEME_NEWS,   /* Nhật báo: tên báo, tít có chân, tin vắn, mục lục */
+    UI_THEME_TERM,   /* Terminal: nền đen, chữ đơn cách, dòng lệnh */
+    UI_THEME_COUNT,
+    UI_THEME_RANDOM = UI_THEME_COUNT,
+};
+void ui_set_theme(int theme);
+int ui_get_theme(void);
+/* Kiểu đang dùng không có thanh đáy (trang chính là hub). */
+bool ui_theme_is_hub(void);
+const char *ui_theme_name(int theme); /* 0..UI_THEME_RANDOM */
 
 bool ui_rect_contains(ui_rect_t r, int x, int y);
 

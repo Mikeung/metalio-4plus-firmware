@@ -21,3 +21,16 @@
   không tương thích trực tiếp với định dạng epdiy nên vòng này không dùng;
   phương án DejaVu + fontconvert của epdiy cho cùng một kết quả hiển thị
   tiếng Việt mà giữ đúng một định dạng font duy nhất của dự án.
+
+## Font thêm 03/12/2026 (kiểu màn chính mới)
+
+Sinh bằng `gen_more.sh` (cùng fontconvert, cùng tập ký tự `src/charset.txt`):
+
+| Biến | Font gốc | Giấy phép |
+|---|---|---|
+| `vi_serif_bold_21`, `vi_serif_14` | DejaVu Serif Bold / Serif 2.37 | DejaVu (`src/LICENSE-DejaVu.txt`) |
+| `vi_mono_14`, `vi_mono_bold_17` | IBM Plex Mono Regular / Bold 1.1.0 (woff) | SIL OFL 1.1 (`src/LICENSE-IBMPlex.txt`) |
+| `vi_digits_80` | DejaVu Sans Bold, chỉ ` 0123456789:` | DejaVu |
+| `vi_mast_34` | DejaVu Serif Bold, chỉ chữ của "Nhật Báo Sách" | DejaVu |
+
+DejaVu Sans Mono không dùng: thiếu 46 chữ có dấu (ả, ấ, ể, ỏ…).

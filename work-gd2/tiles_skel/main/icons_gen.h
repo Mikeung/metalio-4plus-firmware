@@ -7,12 +7,20 @@ typedef struct {
     const uint8_t *data;  // 4 bit/điểm, x chẵn = nibble thấp
 } ui_icon_t;
 
-extern const ui_icon_t ICON_DOCK_HOME;
-extern const ui_icon_t ICON_DOCK_HOME_ON;
-extern const ui_icon_t ICON_DOCK_TRANSFER;
-extern const ui_icon_t ICON_DOCK_TRANSFER_ON;
-extern const ui_icon_t ICON_DOCK_DEVICE;
-extern const ui_icon_t ICON_DOCK_DEVICE_ON;
-extern const ui_icon_t ICON_DOCK_SETTINGS;
-extern const ui_icon_t ICON_DOCK_SETTINGS_ON;
+#define ICON_SLOT_COUNT 12
+#define ICON_PACK_COUNT 10
+
 extern const ui_icon_t ICON_BOOK_BIG;
+
+#define ICON_PACK_PHOSPHOR 0
+#define ICON_PACK_LUCIDE 1
+#define ICON_PACK_MATROUND 2
+#define ICON_PACK_MATSHARP 3
+#define ICON_PACK_PIXEL 4
+#define ICON_PACK_ICONOIR 5
+#define ICON_PACK_BOOTSTRAP 6
+#define ICON_PACK_CARBON 7
+#define ICON_PACK_TABLER 8
+#define ICON_PACK_HERO 9
+
+extern const ui_icon_t *const ICONPACK[ICON_PACK_COUNT][ICON_SLOT_COUNT][2];

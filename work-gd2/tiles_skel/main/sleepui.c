@@ -158,11 +158,72 @@ static void draw_battery_widget(fb_t *fb, int cy, int pct) {
                   FB_GRAY_BLACK, FB_GRAY_WHITE, 0);
 }
 
+/* Mike 03/12: bìa vừa khít bề ngang để lại dải trắng trên/dưới — dải
+ * trên hiện giờ + thứ/ngày, dải dưới hiện pin + % đã đọc. Đo dải bằng
+ * cách dò hàng trắng tinh từ mép vào (bìa có thể lệch tỉ lệ). Dải hẹp
+ * hơn chữ thì vẽ trên viên trắng bo góc đè lên bìa. */
+static bool row_blank(const fb_t *fb, int y) {
+    for (int x = 0; x < fb->w; x += 3) {
+        if (fb_get_pixel(fb, x, y) < 14) return false;
+    }
+    return true;
+}
+
+static void band_line(fb_t *fb, const EpdFont *font, int band_top,
+                      int band_h, const char *str, bool at_top) {
+    int fh = font->advance_y;
+    int w = text_width(font, str);
+    int y;
+    if (band_h >= fh + 12) {
+        y = band_top + (band_h - fh) / 2;
+    } else {
+        int pw = w + 40, ph = fh + 8;
+        int py = at_top ? 10 : FB_H - 10 - ph;
+        fb_fill_round_rect(fb, (FB_W - pw) / 2, py, pw, ph, ph / 2,
+                           FB_GRAY_WHITE);
+        y = py + 4;
+    }
+    text_draw_centered(fb, font, FB_W / 2, y, str, FB_GRAY_BLACK,
+                       FB_GRAY_WHITE, 0);
+}
+
+static void cover_info_bands(fb_t *fb, int tz_offset_h) {
+    static const char *const k_wd[7] = {"CN", "T2", "T3", "T4",
+                                        "T5", "T6", "T7"};
+    int top = 0;
+    while (top < FB_H / 3 && row_blank(fb, top)) top++;
+    int bot = 0;
+    while (bot < FB_H / 3 && row_blank(fb, FB_H - 1 - bot)) bot++;
+
+    struct tm lt;
+    bool vl = false;
+    char line[96];
+    if (periph_local_time(tz_offset_h, &lt, &vl) == ESP_OK && !vl) {
+        snprintf(line, sizeof(line), "%02d:%02d  ·  %s %02d/%02d/%04d",
+                 lt.tm_hour, lt.tm_min,
+                 k_wd[(lt.tm_wday >= 0 && lt.tm_wday < 7) ? lt.tm_wday : 0],
+                 lt.tm_mday, lt.tm_mon + 1, lt.tm_year + 1900);
+        band_line(fb, &vi_bold_21, 0, top, line, true);
+    }
+
+    int pct = -1, mv = 0;
+    if (periph_battery(&pct, &mv) != ESP_OK) pct = -1;
+    char pin[16];
+    if (pct >= 0) {
+        snprintf(pin, sizeof(pin), "Pin %d%%", pct);
+    } else {
+        snprintf(pin, sizeof(pin), "Pin —");
+    }
+    snprintf(line, sizeof(line), "%s  ·  Đã đọc %d%%", pin, reader_percent());
+    band_line(fb, &vi_bold_17, FB_H - bot, bot, line, false);
+    ESP_LOGI(TAG, "man hinh ngu [bia]: dai trang tren %d / duoi %d px",
+             top, bot);
+}
+
 /* ------------------------------------------------------------------ */
 /* Provider (a): Bia sach dang doc                                     */
 /* ------------------------------------------------------------------ */
 static bool render_cover_provider(fb_t *fb, int tz_offset_h) {
-    (void)tz_offset_h;
     if (!reader_is_open() || !epub_is_open() || !epub_has_cover()) {
         ESP_LOGI(TAG, "man hinh ngu [bia]: khong co sach EPUB co bia");
         return false;
@@ -173,6 +234,7 @@ static bool render_cover_provider(fb_t *fb, int tz_offset_h) {
                  esp_err_to_name(err));
         return false;
     }
+    cover_info_bands(fb, tz_offset_h);
     ESP_LOGI(TAG, "man hinh ngu [bia]: da ve bia sach \"%s\"", reader_title());
     return true;
 }

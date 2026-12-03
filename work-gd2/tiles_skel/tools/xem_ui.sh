@@ -4,9 +4,9 @@ set -e
 cd "$(dirname "$0")/.."
 mkdir -p out
 gcc -std=gnu11 -Wall -O1 -I tools/shim -I main -o out/xem_ui \
-    main/fb.c main/text.c main/fonts.c main/ui.c tools/xem_ui.c -lm
+    main/fb.c main/text.c main/fonts.c main/ui.c main/icons_gen.c tools/xem_ui.c -lm
 ./out/xem_ui out
-for f in out/home-tab*.pgm; do python3 -c "
+for f in out/home-tab*.pgm out/theme*.pgm; do python3 -c "
 import sys,zlib,struct
 d=open(sys.argv[1],'rb').read(); h=d.split(b'\n',3); w,hh=map(int,h[1].split()); px=h[3]
 raw=b''.join(b'\0'+px[y*w:(y+1)*w] for y in range(hh))

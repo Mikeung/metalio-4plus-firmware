@@ -40,6 +40,17 @@ hoặc dẫn xuất dưới đây vẫn giữ nguyên bản quyền và điều 
 - **Giấy phép:** **MIT License**, `Copyright (c) 2023 Phosphor Icons` — toàn văn ở `tools/icons/phosphor/LICENSE`.
 - **Nguồn gốc:** https://github.com/phosphor-icons/core — SVG kiểu Bold và Fill; `tools/icons/gen_icons.py` dựng thành ảnh 4 bit trong `main/icons_gen.c` (thanh đáy + icon sách).
 
+### 1.6. Bộ icon theo kiểu giao diện (`work-gd2/tiles_skel/tools/icons/<bộ>/`)
+Mỗi kiểu màn chính dùng một bộ; SVG gốc và LICENSE nguyên văn nằm trong thư mục của bộ, danh sách và nguồn ở `tools/icons/packs.py`, dựng thành ảnh 4 bit trong `main/icons_gen.c`.
+- Lucide 1.86.0 — ISC, (c) Lucide Icons and Contributors.
+- Material Symbols Rounded / Sharp 0.49.0 — Apache-2.0, Google.
+- pixelarticons 2.4.2 — MIT, (c) 2019 Gerrit Halfmann.
+- Iconoir 7.12.2 — MIT, (c) 2021 Luca Burgio.
+- Bootstrap Icons 1.13.2 — MIT, (c) The Bootstrap Authors.
+- Carbon Icons 11.93.0 — Apache-2.0, (c) IBM.
+- Tabler Icons 3.55.0 — MIT, (c) Paweł Kuna.
+- Heroicons 2.2.0 — MIT, (c) Tailwind Labs, Inc.
+
 ---
 
 ## 2. Mã và dữ liệu port từ các dự án cộng đồng
@@ -93,6 +104,10 @@ hoặc dẫn xuất dưới đây vẫn giữ nguyên bản quyền và điều 
 ### 3.1. Font UI nhúng: DejaVu Sans & DejaVu Sans Bold (`work-gd2/tiles_skel/main/fonts/`)
 - **Giấy phép:** **DejaVu Fonts License** (dựa trên Bitstream Vera Fonts License và Arev Fonts License; cho phép nhúng và phân phối lại kèm thông báo bản quyền/giấy phép).
 - **Tệp:** `main/fonts/vi_bold_21.h`, `vi_bold_17.h`, `vi_regular_14.h` (303 ký tự/font, chuyển đổi bằng `components/epdiy/scripts/fontconvert.py`).
+
+### 3.1b. Font màn chính kiểu hub: DejaVu Sans Bold, DejaVu Serif, DejaVu Serif Bold, IBM Plex Mono
+- **Giấy phép:** DejaVu Fonts License (như trên); IBM Plex Mono theo **SIL Open Font License 1.1**, `Copyright (c) 2017 IBM Corp.`.
+- **Tệp:** `main/fonts/vi_digits_80.h`, `vi_mast_34.h`, `vi_serif_14.h`, `vi_serif_bold_21.h`, `vi_mono_14.h`, `vi_mono_bold_17.h` (dựng bằng `main/fonts/gen_more.sh`); file font gốc + toàn văn giấy phép ở `main/fonts/src/`.
 
 ### 3.2. Bảng ghép dấu Unicode (`main/text.c`)
 - **Giấy phép:** **Unicode License V3**.

@@ -19,3 +19,10 @@
 extern const EpdFont vi_bold_21;
 extern const EpdFont vi_bold_17;
 extern const EpdFont vi_regular_14;
+// 03/12 — cho các kiểu màn chính (main/fonts/gen_more.sh):
+extern const EpdFont vi_serif_bold_21;  // Nhật báo: tít
+extern const EpdFont vi_serif_14;       // Nhật báo: chữ thân
+extern const EpdFont vi_mono_14;        // Terminal (IBM Plex Mono)
+extern const EpdFont vi_mono_bold_17;
+extern const EpdFont vi_digits_80;      // Đồng hồ: chỉ " 0123456789:"
+extern const EpdFont vi_mast_34;        // Nhật báo: chỉ chữ của "Nhật Báo Sách"

@@ -1,5 +1,6 @@
 // store.c — xem store.h.
 #include "store.h"
+#include "ui.h" /* UI_THEME_* cho cài đặt kiểu màn chính */
 
 #include <stdio.h>
 #include <string.h>
@@ -309,6 +310,7 @@ void store_settings_defaults(store_settings_t *out) {
     out->full_refresh = 10;
     out->tz_offset_h = 7;
     out->screensaver_mode = STORE_SCREENSAVER_COVER;
+    out->ui_theme = 0;
 }
 
 static uint16_t clamp_minutes(uint32_t v, uint16_t dflt) {
@@ -359,6 +361,14 @@ bool store_load_settings(store_settings_t *out) {
         out->screensaver_mode =
             v8 < STORE_SCREENSAVER_COUNT ? v8 : d.screensaver_mode;
     }
+    /* 03/12: thêm kiểu thì UI_THEME_RANDOM dời chỗ, nên khoá st_th2 lưu
+     * giá trị thô (UI_THEME_*); st_th của FW cũ (0..6, 7 = ngẫu nhiên)
+     * chỉ còn đọc để chuyển sang. */
+    if (nvs_get_u8(s_nvs, "st_th2", &v8) == ESP_OK) {
+        out->ui_theme = v8 <= UI_THEME_RANDOM ? v8 : d.ui_theme;
+    } else if (nvs_get_u8(s_nvs, "st_th", &v8) == ESP_OK) {
+        out->ui_theme = v8 == 7 ? UI_THEME_RANDOM : (v8 < 7 ? v8 : d.ui_theme);
+    }
     ESP_LOGI(TAG, "cai dat GĐ4: tat man %u', khoa %u', ngu sau %u', "
                   "wifi %u', bt %u', full-refresh %u luot, mui gio UTC%+d, "
                   "man ngu %u",
@@ -383,6 +393,7 @@ esp_err_t store_save_settings(const store_settings_t *s) {
     if (err == ESP_OK) err = nvs_set_u8(s_nvs, "st_fr", s->full_refresh);
     if (err == ESP_OK) err = nvs_set_i8(s_nvs, "st_tz", s->tz_offset_h);
     if (err == ESP_OK) err = nvs_set_u8(s_nvs, "st_ss", ss);
+    if (err == ESP_OK) err = nvs_set_u8(s_nvs, "st_th2", s->ui_theme <= UI_THEME_RANDOM ? s->ui_theme : 0);
     if (err == ESP_OK) err = nvs_commit(s_nvs);
     if (err != ESP_OK) {
         ESP_LOGW(TAG, "luu cai dat GĐ4 loi %s", esp_err_to_name(err));

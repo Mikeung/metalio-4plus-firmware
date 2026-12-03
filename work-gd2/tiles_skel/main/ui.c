@@ -5,6 +5,7 @@
 
 #include <math.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "fonts.h"
@@ -85,6 +86,7 @@ void ui_state_init(ui_state_t *st) {
     st->bt_line[0] = '\0';
     st->kblang_line[0] = '\0';
     st->tz_line[0] = '\0';
+    st->theme_line[0] = '\0';
 }
 
 ui_rect_t ui_back_rect(void) {
@@ -137,6 +139,10 @@ typedef enum {
     HT_ABOUT2,
     HT_KBLANG,
     HT_SLEEPSCR,
+    HT_THEME,
+    HT_GO_TRUYEN,   // kiểu hub (không thanh đáy): ô mở tab Truyền
+    HT_GO_THIETBI,  // ... tab Thiết bị
+    HT_GO_CAIDAT,   // ... tab Cài đặt
     HT_COUNT
 } home_tile_id_t;
 
@@ -195,9 +201,191 @@ static const home_tile_t HOME_TILES[] = {
     {HT_SETTINGS, TAB_CAI_DAT, 0, 0, 0, 0, "Cài đặt chung", PAGE_SETTINGS, HOME_ACT_NONE, ICON_NONE, {24, 438, 636, 88}},
     {HT_SLEEPSCR, TAB_CAI_DAT, 0, 0, 0, 0, "Màn hình ngủ", PAGE_HOME, HOME_ACT_CYCLE_SLEEPSCR, ICON_NONE, {24, 534, 636, 88}},
     {HT_KBLANG, TAB_CAI_DAT, 0, 0, 0, 0, "Bàn phím", PAGE_HOME, HOME_ACT_CYCLE_KBLANG, ICON_NONE, {24, 630, 636, 88}},
-    {HT_OTA, TAB_CAI_DAT, 0, 0, 0, 0, "Cập nhật FW", PAGE_OTA, HOME_ACT_NONE, ICON_NONE, {24, 768, 636, 88}},
-    {HT_ABOUT2, TAB_CAI_DAT, 0, 0, 0, 0, "Về máy", PAGE_ABOUT, HOME_ACT_NONE, ICON_NONE, {24, 864, 636, 88}},
+    {HT_THEME, TAB_CAI_DAT, 0, 0, 0, 0, "Giao diện", PAGE_HOME, HOME_ACT_CYCLE_THEME, ICON_NONE, {24, 726, 636, 88}},
+    {HT_OTA, TAB_CAI_DAT, 0, 0, 0, 0, "Cập nhật FW", PAGE_OTA, HOME_ACT_NONE, ICON_NONE, {24, 864, 636, 88}},
+    {HT_ABOUT2, TAB_CAI_DAT, 0, 0, 0, 0, "Về máy", PAGE_ABOUT, HOME_ACT_NONE, ICON_NONE, {24, 960, 636, 88}},
 };
+
+/* Tab Đọc theo từng kiểu giao diện (ui_themes.inc vẽ). Cùng id ô với
+ * bảng gốc nên chạm/highlight/hành động ở main không đổi; chỉ đổi chỗ.
+ * Tenor và Tối dùng bảng gốc. */
+#define DOC_T(id, lab, pg, act, x, y, w, h) \
+    {id, TAB_DOC, 0, 0, 0, 0, lab, pg, act, ICON_NONE, {x, y, w, h}}
+#define DOC_MINIS(y, h, w, x0, dx) \
+    DOC_T(HT_WIFI_MINI, "WiFi", PAGE_WIFI, HOME_ACT_NONE, x0, y, w, h), \
+    DOC_T(HT_LIGHT_MINI, "Đèn", PAGE_LIGHT, HOME_ACT_NONE, x0 + dx, y, w, h), \
+    DOC_T(HT_BOOKMARKS, "Đánh dấu", PAGE_PANEL, HOME_ACT_NONE, x0 + 2 * dx, y, w, h), \
+    DOC_T(HT_TOC, "Mục lục", PAGE_TOC, HOME_ACT_NONE, x0 + 3 * dx, y, w, h)
+#define DOC_RECENTS(y, h, w, x0, dx) \
+    DOC_T(HT_RECENT_0, "Sách gần đây 1", PAGE_HOME, HOME_ACT_OPEN_RECENT, x0, y, w, h), \
+    DOC_T(HT_RECENT_1, "Sách gần đây 2", PAGE_HOME, HOME_ACT_OPEN_RECENT, x0 + dx, y, w, h), \
+    DOC_T(HT_RECENT_2, "Sách gần đây 3", PAGE_HOME, HOME_ACT_OPEN_RECENT, x0 + 2 * dx, y, w, h)
+#define DOC_CONT(x, y, w, h) DOC_T(HT_CONTINUE, "Đọc tiếp", PAGE_READER, HOME_ACT_NONE, x, y, w, h)
+#define DOC_LIB(x, y, w, h) DOC_T(HT_LIB_BTN, "Thư viện", PAGE_LIBRARY, HOME_ACT_NONE, x, y, w, h)
+
+static const home_tile_t DOC_KINDLE[] = {
+    DOC_CONT(14, 120, 656, 338),
+    DOC_LIB(400, 456, 260, 56),
+    DOC_RECENTS(516, 370, 216, 14, 220),
+    DOC_MINIS(904, 136, 150, 24, 162),
+};
+/* Lyra (CrossPoint): thẻ đọc tiếp, hàng 3 bìa, rồi danh sách nút. */
+static const home_tile_t DOC_CROSSPOINT[] = {
+    DOC_CONT(24, 80, 636, 340),
+    DOC_RECENTS(436, 284, 204, 24, 216),
+    DOC_LIB(24, 744, 636, 56),
+    DOC_T(HT_WIFI_MINI, "WiFi", PAGE_WIFI, HOME_ACT_NONE, 24, 806, 636, 56),
+    DOC_T(HT_LIGHT_MINI, "Đèn", PAGE_LIGHT, HOME_ACT_NONE, 24, 868, 636, 56),
+    DOC_T(HT_BOOKMARKS, "Đánh dấu", PAGE_PANEL, HOME_ACT_NONE, 24, 930, 636, 56),
+    DOC_T(HT_TOC, "Mục lục", PAGE_TOC, HOME_ACT_NONE, 24, 992, 636, 56),
+};
+/* Phòng tranh: nút Thư viện đứng TRƯỚC bìa cả màn để chạm trúng nó. */
+static const home_tile_t DOC_GALLERY[] = {
+    DOC_LIB(460, 20, 200, 56),
+    DOC_CONT(0, 0, FB_W, 1062),
+};
+static const home_tile_t DOC_PALM[] = {
+    DOC_CONT(24, 70, 636, 296),
+    DOC_LIB(24, 436, 159, 280),
+    DOC_RECENTS(436, 280, 159, 183, 159),
+    DOC_MINIS(726, 280, 159, 24, 159),
+};
+static const home_tile_t DOC_BB[] = {
+    DOC_CONT(24, 166, 636, 280),
+    DOC_LIB(24, 466, 159, 280),
+    DOC_RECENTS(466, 280, 159, 183, 159),
+    DOC_MINIS(756, 280, 159, 24, 159),
+};
+
+/* --- Kiểu hub (03/12): không thanh đáy, ô HT_GO_* mở 3 mục kia. --- */
+#define DOC_GO(id, lab, x, y, w, h) DOC_T(id, lab, PAGE_HOME, HOME_ACT_NONE, x, y, w, h)
+#define GO_TRUYEN(x, y, w, h) DOC_GO(HT_GO_TRUYEN, "Truyền sách", x, y, w, h)
+#define GO_THIETBI(x, y, w, h) DOC_GO(HT_GO_THIETBI, "Thiết bị", x, y, w, h)
+#define GO_CAIDAT(x, y, w, h) DOC_GO(HT_GO_CAIDAT, "Cài đặt", x, y, w, h)
+#define DOC_WIFI(x, y, w, h) DOC_T(HT_WIFI_MINI, "WiFi", PAGE_WIFI, HOME_ACT_NONE, x, y, w, h)
+#define DOC_LIGHT(x, y, w, h) DOC_T(HT_LIGHT_MINI, "Đèn", PAGE_LIGHT, HOME_ACT_NONE, x, y, w, h)
+#define DOC_MARK(x, y, w, h) DOC_T(HT_BOOKMARKS, "Đánh dấu", PAGE_PANEL, HOME_ACT_NONE, x, y, w, h)
+#define DOC_TOCT(x, y, w, h) DOC_T(HT_TOC, "Mục lục", PAGE_TOC, HOME_ACT_NONE, x, y, w, h)
+#define DOC_REC(i, x, y, w, h) DOC_T(HT_RECENT_0 + (i), "Sách gần đây", PAGE_HOME, HOME_ACT_OPEN_RECENT, x, y, w, h)
+
+/* Danh sách (điện thoại tối giản): mỗi dòng một việc, chữ to. */
+static const home_tile_t DOC_LIST[] = {
+    DOC_CONT(24, 84, 636, 176),
+    DOC_LIB(24, 268, 636, 98),
+    GO_TRUYEN(24, 366, 636, 98),
+    GO_THIETBI(24, 464, 636, 98),
+    GO_CAIDAT(24, 562, 636, 98),
+    DOC_WIFI(24, 660, 636, 98),
+    DOC_LIGHT(24, 758, 636, 98),
+    DOC_MARK(24, 856, 636, 98),
+    DOC_TOCT(24, 954, 636, 98),
+};
+/* Máy nhạc: thẻ "đang đọc" rồi danh sách đi sâu, dòng chọn đảo màu. */
+/* ROW_: bung PL_ROW/TM_ROW thành 4 đối số trước khi gọi macro ô */
+#define ROW_(m, ...) m(__VA_ARGS__)
+#define PL_ROW(i) 0, 372 + (i) * 88, FB_W, 88
+static const home_tile_t DOC_PLAYER[] = {
+    DOC_CONT(0, 62, FB_W, 300),
+    ROW_(DOC_LIB, PL_ROW(0)),
+    ROW_(DOC_REC, 0, PL_ROW(1)),
+    ROW_(DOC_REC, 1, PL_ROW(2)),
+    ROW_(DOC_REC, 2, PL_ROW(3)),
+    ROW_(GO_TRUYEN, PL_ROW(4)),
+    ROW_(GO_THIETBI, PL_ROW(5)),
+    ROW_(GO_CAIDAT, PL_ROW(6)),
+    ROW_(DOC_WIFI, PL_ROW(7)),
+    ROW_(DOC_LIGHT, PL_ROW(8)),
+};
+/* Đồng hồ: giờ lớn, dòng đang đọc, 4 công tắc vuông, 4 nút tròn. */
+static const home_tile_t DOC_CLOCK[] = {
+    DOC_CONT(24, 262, 636, 170),
+    DOC_WIFI(24, 452, 306, 190),
+    DOC_LIGHT(354, 452, 306, 190),
+    DOC_MARK(24, 656, 306, 190),
+    DOC_TOCT(354, 656, 306, 190),
+    DOC_LIB(24, 872, 159, 230),
+    GO_TRUYEN(183, 872, 159, 230),
+    GO_THIETBI(342, 872, 159, 230),
+    GO_CAIDAT(501, 872, 159, 230),
+};
+/* Nhật báo: bài chính = sách đang đọc, tin vắn = 3 sách gần đây, mục lục. */
+static const home_tile_t DOC_NEWS[] = {
+    DOC_CONT(24, 204, 636, 420),
+    DOC_REC(0, 24, 676, 204, 210),
+    DOC_REC(1, 240, 676, 204, 210),
+    DOC_REC(2, 456, 676, 204, 210),
+    DOC_LIB(24, 946, 306, 76),
+    GO_TRUYEN(354, 946, 306, 76),
+    GO_THIETBI(24, 1026, 306, 76),
+    GO_CAIDAT(354, 1026, 306, 76),
+    DOC_WIFI(24, 1106, 306, 76),
+    DOC_LIGHT(354, 1106, 306, 76),
+};
+/* Terminal: "$ cat" ra sách đang đọc, "$ ls" ra các mục. */
+#define TM_ROW(i) 0, 440 + (i) * 70, FB_W, 70
+static const home_tile_t DOC_TERM[] = {
+    DOC_CONT(0, 140, FB_W, 246),
+    ROW_(DOC_LIB, TM_ROW(0)),
+    ROW_(DOC_REC, 0, TM_ROW(1)),
+    ROW_(DOC_REC, 1, TM_ROW(2)),
+    ROW_(DOC_REC, 2, TM_ROW(3)),
+    ROW_(GO_TRUYEN, TM_ROW(4)),
+    ROW_(GO_THIETBI, TM_ROW(5)),
+    ROW_(GO_CAIDAT, TM_ROW(6)),
+    ROW_(DOC_WIFI, TM_ROW(7)),
+    ROW_(DOC_LIGHT, TM_ROW(8)),
+};
+
+static int s_theme = UI_THEME_TENOR;
+
+void ui_set_theme(int theme) {
+    s_theme = (theme >= 0 && theme < UI_THEME_COUNT) ? theme : UI_THEME_TENOR;
+}
+
+int ui_get_theme(void) { return s_theme; }
+
+const char *ui_theme_name(int theme) {
+    static const char *const N[] = {
+        "Tenor",     "Kindle",   "CrossPoint", "Phòng tranh", "Tối",
+        "PalmOS",    "BlackBerry", "Danh sách", "Máy nhạc",   "Đồng hồ",
+        "Nhật báo",  "Terminal", "Ngẫu nhiên"};
+    _Static_assert(sizeof(N) / sizeof(N[0]) == UI_THEME_RANDOM + 1,
+                   "thiếu tên kiểu");
+    if (theme < 0 || theme > UI_THEME_RANDOM) return "?";
+    return N[theme];
+}
+
+/* Kiểu "hub" (Mike 03/12: "không nhất thiết lúc nào cũng tab + tiles"):
+ * không có thanh đáy; trang chính (tab Đọc) tự có ô dẫn sang 3 mục kia
+ * (HT_GO_*), còn ở mục con thì dải trên cùng thành "← Trang chính".
+ * Tab vẫn là tab — main không cần biết kiểu nào là hub. */
+static bool theme_is_hub(int th) {
+    return th >= UI_THEME_LIST && th < UI_THEME_COUNT;
+}
+
+bool ui_theme_is_hub(void) { return theme_is_hub(s_theme); }
+
+/* Vùng chạm "← Trang chính" ở mục con của kiểu hub (dải trạng thái). */
+static const ui_rect_t HUB_BACK = {0, 0, 300, STATUS_DIVIDER_Y};
+
+/* Bảng tab Đọc của kiểu đang dùng; NULL = bảng gốc HOME_TILES. */
+static const home_tile_t *doc_table(int *n) {
+#define T_(a) (*n = (int)(sizeof(a) / sizeof(a[0])), a)
+    switch (s_theme) {
+        case UI_THEME_KINDLE: return T_(DOC_KINDLE);
+        case UI_THEME_CROSSPOINT: return T_(DOC_CROSSPOINT);
+        case UI_THEME_GALLERY: return T_(DOC_GALLERY);
+        case UI_THEME_PALM: return T_(DOC_PALM);
+        case UI_THEME_BLACKBERRY: return T_(DOC_BB);
+        case UI_THEME_LIST: return T_(DOC_LIST);
+        case UI_THEME_PLAYER: return T_(DOC_PLAYER);
+        case UI_THEME_CLOCK: return T_(DOC_CLOCK);
+        case UI_THEME_NEWS: return T_(DOC_NEWS);
+        case UI_THEME_TERM: return T_(DOC_TERM);
+        default: return NULL;
+    }
+#undef T_
+}
 
 #define HOME_TILE_TOTAL (sizeof(HOME_TILES) / sizeof(HOME_TILES[0]))
 
@@ -215,6 +403,11 @@ static const home_tile_t *home_tile_at(int tab, int idx) {
     if (idx < 0) {
         return NULL;
     }
+    int tn;
+    const home_tile_t *tt = tab == TAB_DOC ? doc_table(&tn) : NULL;
+    if (tt) {
+        return idx < tn ? &tt[idx] : NULL;
+    }
     for (unsigned i = 0; i < HOME_TILE_TOTAL; i++) {
         if (HOME_TILES[i].tab == tab) {
             if (idx == 0) {
@@ -228,6 +421,9 @@ static const home_tile_t *home_tile_at(int tab, int idx) {
 
 int ui_home_tile_count(int tab) {
     int n = 0;
+    if (tab == TAB_DOC && doc_table(&n)) {
+        return n;
+    }
     for (unsigned i = 0; i < HOME_TILE_TOTAL; i++) {
         if (HOME_TILES[i].tab == tab) {
             n++;
@@ -265,7 +461,7 @@ static ui_rect_t tab_rect(int t) {
 }
 
 int ui_home_hit_tab(int x, int y) {
-    if (y < DOCK_Y) {
+    if (theme_is_hub(s_theme) || y < DOCK_Y) {
         return -1;
     }
     for (int t = 0; t < TAB_COUNT; t++) {
@@ -572,16 +768,54 @@ static void render_status_bar(fb_t *fb, const ui_state_t *st) {
 }
 
 
+// ---- Bộ icon theo kiểu (Mike 03/12: mỗi giao diện một bộ icon đặc
+// trưng). Ô (slot) khớp SLOTS trong tools/icons/gen_icons.py.
+typedef enum {
+    IS_HOME = 0, IS_TRANSFER, IS_DEVICE, IS_SETTINGS, IS_LIBRARY, IS_WIFI,
+    IS_LIGHT, IS_BOOKMARK, IS_TOC, IS_BOOK, IS_BATTERY, IS_CLOCK
+} icon_slot_t;
+
+static int theme_pack(int th);  /* ui_themes.inc */
+
+// Vẽ icon cỡ `size` (<= cỡ gốc) tâm (cx, cy): thu nhỏ bằng lọc hộp
+// (trung bình độ phủ các điểm gốc rơi vào một điểm đích), rồi trộn với
+// nền như icon_blit. on = bản đặc nếu bộ có.
+static void icon_slot_draw(fb_t *fb, int slot, bool on, int cx, int cy,
+                           int size, uint8_t g) {
+    const ui_icon_t *ic = ICONPACK[theme_pack(s_theme)][slot][on ? 1 : 0];
+    if (!ic) ic = ICONPACK[theme_pack(s_theme)][slot][0];
+    if (!ic) return;
+    int S = ic->w, bw = (S + 1) / 2;
+    if (size > S) size = S;
+    int x0 = cx - size / 2, y0 = cy - size / 2;
+    for (int y = 0; y < size; y++) {
+        int sy0 = y * S / size, sy1 = (y + 1) * S / size;
+        for (int x = 0; x < size; x++) {
+            int sx0 = x * S / size, sx1 = (x + 1) * S / size;
+            int sum = 0, cnt = 0;
+            for (int yy = sy0; yy < sy1; yy++) {
+                const uint8_t *row = ic->data + yy * bw;
+                for (int xx = sx0; xx < sx1; xx++) {
+                    uint8_t a = row[xx / 2];
+                    sum += (xx & 1) ? (a >> 4) : (a & 0x0F);
+                    cnt++;
+                }
+            }
+            if (!cnt || !sum) continue;
+            int a = (sum + cnt / 2) / cnt;
+            if (!a) continue;
+            int bg = fb_get_pixel(fb, x0 + x, y0 + y);
+            fb_set_pixel(fb, x0 + x, y0 + y,
+                         (uint8_t)(bg + ((int)g - bg) * a / 15));
+        }
+    }
+}
+
 // Biểu tượng thanh đáy 48 px, tâm (cx, cy): tab đang chọn dùng bản đặc.
 static void dock_icon(fb_t *fb, int t, bool on, int cx, int cy, uint8_t g) {
-    static const ui_icon_t *const OFF[] = {
-        &ICON_DOCK_HOME, &ICON_DOCK_TRANSFER, &ICON_DOCK_DEVICE,
-        &ICON_DOCK_SETTINGS};
-    static const ui_icon_t *const ON[] = {
-        &ICON_DOCK_HOME_ON, &ICON_DOCK_TRANSFER_ON, &ICON_DOCK_DEVICE_ON,
-        &ICON_DOCK_SETTINGS_ON};
+    static const int SL[] = {IS_HOME, IS_TRANSFER, IS_DEVICE, IS_SETTINGS};
     if (t < 0 || t > 3) t = 3;
-    icon_blit(fb, on ? ON[t] : OFF[t], cx, cy, g);
+    icon_slot_draw(fb, SL[t], on, cx, cy, 48, g);
 }
 
 // Thẻ "nổi": bóng xám lệch xuống-phải, mặt thẻ bo góc, viền đen.
@@ -621,6 +855,31 @@ static void render_tab_strip(fb_t *fb, const ui_state_t *st) {
 static ui_cover_painter_t s_cover_painter;
 static ui_recent_cover_painter_t s_recent_cover_painter;
 
+/* Bìa: gọi painter của main và nhớ ô đã vẽ thật để kiểu Tối đảo ngược
+ * lại đúng ô ảnh (ảnh âm bản trông như phim, không phải nền tối). */
+#define THEME_COVER_MAX 8
+static ui_rect_t s_cover_drawn[THEME_COVER_MAX];
+static int s_cover_drawn_n;
+
+static bool paint_continue_cover(fb_t *fb, const ui_state_t *st,
+                                 ui_rect_t box) {
+    bool ok = st->continue_pct >= 0 && s_cover_painter &&
+              s_cover_painter(fb, box);
+    if (ok && s_cover_drawn_n < THEME_COVER_MAX) {
+        s_cover_drawn[s_cover_drawn_n++] = box;
+    }
+    return ok;
+}
+
+static bool paint_recent_cover(fb_t *fb, int slot, ui_rect_t box) {
+    bool ok = s_recent_cover_painter && s_recent_cover_painter(fb, slot, box);
+    if (ok && s_cover_drawn_n < THEME_COVER_MAX) {
+        s_cover_drawn[s_cover_drawn_n++] = box;
+    }
+    return ok;
+}
+
+
 void ui_set_cover_painter(ui_cover_painter_t fn) {
     s_cover_painter = fn;
 }
@@ -654,8 +913,7 @@ static void render_hero(fb_t *fb, const ui_state_t *st, ui_rect_t r,
     const int cov_h = r.h - 2 * pad; /* 244 */
     const int cov_w = cov_h * 2 / 3; /* 162 */
     ui_rect_t cov = {r.x + pad, r.y + pad, cov_w, cov_h};
-    bool have_cover = st->continue_pct >= 0 && s_cover_painter &&
-                      s_cover_painter(fb, cov);
+    bool have_cover = paint_continue_cover(fb, st, cov);
     if (!have_cover) {
         fb_fill_rect(fb, cov.x, cov.y, cov.w, cov.h, 14);
         fb_draw_rect(fb, cov.x, cov.y, cov.w, cov.h, 2, FB_GRAY_BLACK);
@@ -738,8 +996,7 @@ static void render_recent_book(fb_t *fb, const ui_state_t *st, int slot_idx,
     }
 
     ui_rect_t cov = {r.x + 10, r.y + 10, r.w - 20, 270};
-    bool have_cover = s_recent_cover_painter &&
-                      s_recent_cover_painter(fb, slot_idx, cov);
+    bool have_cover = paint_recent_cover(fb, slot_idx, cov);
     if (!have_cover) {
         fb_fill_rect(fb, cov.x, cov.y, cov.w, cov.h, 14);
         fb_draw_rect(fb, cov.x, cov.y, cov.w, cov.h, 2, FB_GRAY_BLACK);
@@ -939,6 +1196,10 @@ static void tile_status(const ui_state_t *st, const home_tile_t *d,
             snprintf(out, out_size, "Kiểu gõ: %s (chạm để đổi)",
                      st->kblang_line[0] ? st->kblang_line : "EN / Telex / VNI");
             break;
+        case HT_THEME:
+            snprintf(out, out_size, "Màn chính: %s (chạm để đổi)",
+                     st->theme_line[0] ? st->theme_line : "Tenor");
+            break;
         case HT_SLEEPSCR:
             snprintf(out, out_size, "Chế độ: %s (chạm để đổi)",
                      st->sleepscr_line[0] ? st->sleepscr_line
@@ -986,6 +1247,8 @@ static void render_lightbar(fb_t *fb, const ui_state_t *st,
     ui_draw_pill(fb, plus, "+", false, false);
     ui_draw_toggle_pill(fb, tog, st->brightness > 0);
 }
+
+#include "ui_themes.inc"
 
 // Vẽ 1 tile/hàng trang chính. Tab Đọc giữ nguyên phong cách đã duyệt;
 // các tab Truyền / Thiết bị / Cài đặt dùng hàng bo góc viền mảnh kiểu
@@ -1036,6 +1299,8 @@ static void render_home_tile(fb_t *fb, const ui_state_t *st,
             right = st->sleepscr_line[0] ? st->sleepscr_line : "Đổi";
         } else if (d->id == HT_KBLANG) {
             right = st->kblang_line[0] ? st->kblang_line : "Đổi";
+        } else if (d->id == HT_THEME) {
+            right = "Đổi";
         } else if (d->id == HT_WEBFILE) {
             right = st->webfile_on ? "Đang bật >" : ">";
         } else if (d->id == HT_NETINFO) {
@@ -1069,8 +1334,25 @@ static void render_home_tile(fb_t *fb, const ui_state_t *st,
 
 void ui_render_home(fb_t *fb, const ui_state_t *st) {
     fb_clear(fb, FB_GRAY_WHITE);
-    render_status_bar(fb, st);
-    render_tab_strip(fb, st);
+    s_cover_drawn_n = 0;
+    bool hub = theme_is_hub(s_theme);
+    int ds = dock_style_of(s_theme);
+    if (hub) {
+        /* không thanh đáy */
+    } else if (ds < 0) {
+        render_tab_strip(fb, st);
+    } else {
+        render_dock_flat(fb, st, ds);
+    }
+    if (st->active_tab == TAB_DOC && doc_table(&(int){0})) {
+        theme_render_doc(fb, st, s_theme);
+        return;
+    }
+    if (hub) {
+        theme_hub_header(fb, st, s_theme);
+    } else {
+        render_status_bar(fb, st);
+    }
     if (st->active_tab == TAB_DOC) {
         text_draw_top(fb, &vi_regular_14, MARGIN, 72, "ĐANG ĐỌC GẦN ĐÂY",
                       FB_GRAY_BLACK, FB_GRAY_WHITE, 0);
@@ -1093,14 +1375,18 @@ void ui_render_home(fb_t *fb, const ui_state_t *st) {
     } else if (st->active_tab == TAB_CAI_DAT) {
         ui_draw_section(fb, MARGIN, 74, CONTENT_W, "ĐỌC SÁCH & ĐIỀU KHIỂN", NULL);
         ui_draw_section(fb, MARGIN, 404, CONTENT_W, "HỆ THỐNG & GIAO DIỆN", NULL);
-        ui_draw_section(fb, MARGIN, 734, CONTENT_W, "PHẦN MỀM & THÔNG TIN", NULL);
-        text_draw_centered(fb, &vi_regular_14, FB_W / 2, 982,
-                           "Mẹo: đúp nút âm lượng để chuyển tab nhanh",
-                           FB_GRAY_BLACK, FB_GRAY_WHITE, 0);
+        ui_draw_section(fb, MARGIN, 830, CONTENT_W, "PHẦN MỀM & THÔNG TIN", NULL);
     }
     int n = ui_home_tile_count(st->active_tab);
     for (int idx = 0; idx < n; idx++) {
         render_home_tile(fb, st, home_tile_at(st->active_tab, idx), idx);
+    }
+    if (s_theme == UI_THEME_DARK) {
+        /* Tối: đảo cả trang, rồi đảo lại ô bìa để ảnh không thành âm bản. */
+        invert_all(fb);
+        for (int i = 0; i < s_cover_drawn_n; i++) {
+            invert_rect(fb, s_cover_drawn[i]);
+        }
     }
 }
 
@@ -1256,7 +1542,12 @@ static bool set_level(int *level, int v) {
 bool ui_handle_tap(ui_state_t *st, int x, int y) {
     if (st->page == PAGE_HOME) {
         // 1) Dải tab trước (hit-test 2 tầng — TAB-UI-SPEC mục 5.2).
+        //    Kiểu hub: không có dải, "← Trang chính" ở mục con về tab Đọc.
         int t = ui_home_hit_tab(x, y);
+        if (theme_is_hub(s_theme) && st->active_tab != TAB_DOC &&
+            ui_rect_contains(HUB_BACK, x, y)) {
+            t = TAB_DOC;
+        }
         if (t >= 0) {
             if (t == st->active_tab) {
                 return false;
@@ -1331,6 +1622,21 @@ bool ui_handle_tap(ui_state_t *st, int x, int y) {
         if (d->id == HT_KBLANG) {
             st->origin_tab = st->active_tab;
             st->home_action = HOME_ACT_CYCLE_KBLANG;
+            return true;
+        }
+        if (d->id >= HT_GO_TRUYEN && d->id <= HT_GO_CAIDAT) {
+            static const int GO[] = {TAB_TRUYEN, TAB_THIETBI, TAB_CAI_DAT};
+            int g = GO[d->id - HT_GO_TRUYEN];
+            st->tab_highlight[st->active_tab] = st->highlight;
+            st->active_tab = g;
+            st->origin_tab = g;
+            st->highlight = st->tab_highlight[g];
+            st->home_action = HOME_ACT_TAB_SWITCHED;
+            return true;
+        }
+        if (d->id == HT_THEME) {
+            st->origin_tab = st->active_tab;
+            st->home_action = HOME_ACT_CYCLE_THEME;
             return true;
         }
         if (d->page != PAGE_HOME) {

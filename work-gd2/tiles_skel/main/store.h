@@ -108,7 +108,10 @@ esp_err_t store_save_reader_prefs(const store_reader_prefs_t *prefs);
  *                   bong ma (0 = Tat tu dong);
  *   st_tz   (i8)  — lech mui gio hien thi so voi UTC (-12..+14);
  *   st_ss   (u8)  — che do man hinh ngu (0=Bia sach, 1=Dong ho,
- *                   2=Anh /Screensavers).
+ *                   2=Anh /Screensavers);
+ *   st_th2  (u8)  — kieu man chinh, gia tri tho ui.h UI_THEME_*
+ *                   (UI_THEME_RANDOM = ngau nhien); st_th cu (7 = ngau
+ *                   nhien) chi doc de chuyen.
  * Mac dinh dung thang da chot muc 6.2: 3 / 5 / 10 / 3 / 5 phut,
  * full refresh 10, mui gio +7, man hinh ngu 0 (Bia sach). Trang Cai
  * dat chi ghi cac NAC co san (phut: 0,1,2,3,5,10,15,30; fr:
@@ -128,6 +131,7 @@ typedef struct {
     uint8_t full_refresh;
     int8_t tz_offset_h;
     uint8_t screensaver_mode;
+    uint8_t ui_theme; /* st_th2: UI_THEME_*, UI_THEME_RANDOM = ngẫu nhiên mỗi lần mở máy */
 } store_settings_t;
 
 void store_settings_defaults(store_settings_t *out);

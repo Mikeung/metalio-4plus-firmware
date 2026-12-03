@@ -5,6 +5,7 @@
 // tu FreeInk SDK, MIT). Moi bo dem lon nam trong PSRAM.
 #include "img_gray.h"
 
+#include <math.h>
 #include <string.h>
 
 #include "esp_heap_caps.h"
@@ -274,6 +275,58 @@ static int sample_gray_pixel(const uint8_t *src, uint32_t w, uint32_t h,
     return (top * (256 - fy) + bot * fy + 32768) >> 16;
 }
 
+/* 03/12 Mike: bìa sách và hình nền lên E-Ink nhạt, bạc. Ảnh màu
+ * chuyển xám thường dồn vào khoảng giữa, panel 16 mức lại sáng hơn
+ * màn LCD ở vùng tối-trung. Dựng bảng 256 mức cho vùng ảnh sẽ vẽ:
+ *  1. kéo dãn mức: điểm 1% tối nhất -> 0, 1% sáng nhất -> 255 (chỉ
+ *     kéo khi ảnh thật sự bị nén — khoảng còn lại >= 48 mức, và kéo
+ *     tối đa x2 để ảnh phẳng không nổi hạt);
+ *  2. gamma 1.35 làm đậm vùng trung tính (giấy trắng vẫn trắng). */
+#define IMG_LEVELS_GAMMA 1.35f
+static void build_tone_lut(const uint8_t *src, uint32_t w, uint32_t h,
+                           uint32_t sx0, uint32_t sy0, uint32_t sw,
+                           uint32_t sh, uint8_t lut[256]) {
+    uint32_t hist[256] = {0};
+    uint32_t n = 0;
+    if (sw == 0 || sx0 + sw > w) sw = w - sx0;
+    if (sh == 0 || sy0 + sh > h) sh = h - sy0;
+    uint32_t step = 1;
+    while ((uint64_t)(sw / step) * (sh / step) > 40000) step++;
+    for (uint32_t y = sy0; y < sy0 + sh; y += step) {
+        const uint8_t *row = src + (size_t)y * w;
+        for (uint32_t x = sx0; x < sx0 + sw; x += step) {
+            hist[row[x]]++;
+            n++;
+        }
+    }
+    int lo = 0, hi = 255;
+    if (n > 0) {
+        uint32_t cut = n / 100, acc = 0;
+        for (lo = 0; lo < 255; lo++) {
+            acc += hist[lo];
+            if (acc > cut) break;
+        }
+        acc = 0;
+        for (hi = 255; hi > 0; hi--) {
+            acc += hist[hi];
+            if (acc > cut) break;
+        }
+    }
+    if (hi - lo < 48) { lo = 0; hi = 255; }
+    if (hi - lo < 128) {           /* kéo tối đa x2, giữ tâm */
+        int mid = (lo + hi) / 2;
+        lo = mid - 64; hi = mid + 64;
+        if (lo < 0) { hi -= lo; lo = 0; }
+        if (hi > 255) { lo -= hi - 255; hi = 255; }
+    }
+    for (int v = 0; v < 256; v++) {
+        float t = (float)(v - lo) / (float)(hi - lo);
+        if (t < 0) t = 0;
+        if (t > 1) t = 1;
+        lut[v] = (uint8_t)(powf(t, IMG_LEVELS_GAMMA) * 255.0f + 0.5f);
+    }
+}
+
 void img_render_gray_fs4(const uint8_t *src, uint32_t w, uint32_t h,
                          uint32_t sx0, uint32_t sy0,
                          uint32_t sw, uint32_t sh,
@@ -283,6 +336,8 @@ void img_render_gray_fs4(const uint8_t *src, uint32_t w, uint32_t h,
     if (!src || w == 0 || h == 0 || ow <= 0 || oh <= 0) {
         return;
     }
+    uint8_t tone[256];
+    build_tone_lut(src, w, h, sx0, sy0, sw, sh, tone);
     int16_t *err_buf = heap_caps_calloc((size_t)(ow + 2) * 2,
                                         sizeof(int16_t), MEM_PSRAM);
     int16_t *err_cur = err_buf;
@@ -301,7 +356,8 @@ void img_render_gray_fs4(const uint8_t *src, uint32_t w, uint32_t h,
         int x_end = ltr ? ow : -1;
         int dir = ltr ? 1 : -1;
         for (int x = x_start; x != x_end; x += dir) {
-            int s = sample_gray_pixel(src, w, h, sx0, sy0, sw, sh, ow, oh, x, y);
+            int s = tone[sample_gray_pixel(src, w, h, sx0, sy0, sw, sh, ow,
+                                            oh, x, y)];
             int v = s + (err_cur ? err_cur[x + 1] : 0);
             if (v < 0) v = 0;
             if (v > 255) v = 255;
