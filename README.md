@@ -42,13 +42,13 @@ Sản phẩm build nằm trong `work-gd2/tiles_skel/build/` (`tiles_skel.bin`, `
 
 ### 1. Nạp lần đầu (hoặc chuyển từ firmware khác sang bố cục phân vùng OTA 2 slot)
 
-**Không cần tự build:** tải sẵn 3 file của bản 0.7.0 từ portal rồi dùng thay cho các đường dẫn `build/...` trong lệnh bên dưới.
+**Không cần tự build:** tải sẵn 3 file của bản 0.8.0 từ portal rồi dùng thay cho các đường dẫn `build/...` trong lệnh bên dưới.
 
 | File | Địa chỉ nạp | SHA-256 |
 |---|---|---|
-| [metalio-0.7.0-bootloader.bin](https://metalio.special-equip.com/fw/metalio-0.7.0-bootloader.bin) | `0x2000` | `bcfa598d9b5ec5372677018f3b93315e910c62e1e66e84c94cc3620d34db7981` |
-| [metalio-0.7.0-partition-table.bin](https://metalio.special-equip.com/fw/metalio-0.7.0-partition-table.bin) | `0x8000` | `c8eda2ce6d1649ea39d6380f89870fe642ad4e69d390f6055d0fdfb2acbc9fa9` |
-| [metalio-0.7.0.bin](https://metalio.special-equip.com/fw/metalio-0.7.0.bin) | `0x20000` | `cd51ac43036aa1904bd96aca398e6b40dd07369b8b5a4c31a5675de3475d0197` |
+| [metalio-0.8.0-bootloader.bin](https://metalio.special-equip.com/fw/metalio-0.8.0-bootloader.bin) | `0x2000` | `bcfa598d9b5ec5372677018f3b93315e910c62e1e66e84c94cc3620d34db7981` |
+| [metalio-0.8.0-partition-table.bin](https://metalio.special-equip.com/fw/metalio-0.8.0-partition-table.bin) | `0x8000` | `c8eda2ce6d1649ea39d6380f89870fe642ad4e69d390f6055d0fdfb2acbc9fa9` |
+| [metalio-0.8.0.bin](https://metalio.special-equip.com/fw/metalio-0.8.0.bin) | `0x20000` | `ccc80c41560e2dc872fefcc62622e0eda0d42d0ff90db26a05989746ab529f99` |
 
 *Prebuilt binaries (no toolchain needed): download the three files above and use them in place of the `build/...` paths below.*
 

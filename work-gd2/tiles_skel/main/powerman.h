@@ -13,8 +13,11 @@
 //     ext1 trên GPIO2 (chân INT của expander TCA9555, active-low) —
 //     GPIO61 KHÔNG dùng được vì ESP32-S31 chỉ có RTC IO ở GPIO0..7
 //     (SOC_RTCIO_PIN_COUNT=8, soc_caps.h của IDF v6.1) nên ext0/ext1
-//     không nhận GPIO61; nhấn POWER/VOL trên expander đều kéo INT
-//     xuống thấp -> wake, boot-thẳng-sách (GĐ3-B2) đưa về đúng trang.
+//     không nhận GPIO61. Trước khi ngủ panel_expander_sleep_prepare
+//     đặt Config1=0x80: chỉ P1.7 (POWER) là input, VOL± thành output
+//     nên KHÔNG kéo INT — chỉ POWER đánh thức; boot-thẳng-sách
+//     (GĐ3-B2) đưa về đúng trang. (02/12: ghi chú cũ nói VOL cũng
+//     đánh thức là sai, làm tôi báo nhầm Mike.)
 //   - wifi_off_min / bt_off_min (3' / 5'): mốc tự tắt radio — radio
 //     thật ở GĐ5; vòng này powerman gọi wifi_manager (khung đã tích
 //     hợp) + log "would-off" đúng mốc cho cả hai radio.
@@ -157,6 +160,9 @@ void powerman_set_external_power(bool present,
 // cấu hình ext1 wake trên GPIO2 (INT expander, ANY_LOW, RTC pullup
 // giữ bằng HOLD), log nguyên nhân, esp_deep_sleep_start().
 void powerman_enter_deep_sleep(void);
+/* Lenh serial 'Z': lan ngu sau ke tiep bo qua chan nguon ngoai (de thu
+ * duong thuc day khi dang cam USB). */
+void powerman_force_next_sleep(void);
 
 // Log nguyên nhân boot/wake (gọi sớm ở app_main): phân biệt boot
 // lạnh, wake từ deep sleep ext1 (kèm chân đã kéo), các reset khác.

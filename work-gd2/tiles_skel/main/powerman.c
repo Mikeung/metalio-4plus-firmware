@@ -440,10 +440,16 @@ static bool powerman_int_clear_and_check(void) {
     return false;
 }
 
+static bool s_force_sleep;
+void powerman_force_next_sleep(void) { s_force_sleep = true; }
+
 void powerman_enter_deep_sleep(void) {
     /* Chan cuoi (28/11): nguon ngoai xuat hien sau lan poll cuoi
-     * thi huy ngu sau — khong ngu khi dang cam USB/sac. */
-    if (s_external_power) {
+     * thi huy ngu sau — khong ngu khi dang cam USB/sac. Lenh serial
+     * 'Z' (03/12) bo qua chan nay mot lan de bat log luc thuc day. */
+    bool forced = s_force_sleep;
+    s_force_sleep = false;
+    if (s_external_power && !forced) {
         ESP_LOGW(TAG, "NGU SAU bi huy: dang co nguon ngoai");
         abort_deep_sleep();
         return;
@@ -451,7 +457,7 @@ void powerman_enter_deep_sleep(void) {
     uint32_t idle_s = powerman_idle_seconds();
     ESP_LOGI(TAG, "NGU SAU: chuan bi vao esp_deep_sleep sau %lu s "
                   "idle; wake source = ext1 GPIO%d (INT expander "
-                  "TCA9555, ANY_LOW) — nhan POWER/VOL se danh thuc",
+                  "TCA9555, ANY_LOW) — chi POWER danh thuc (VOL la output)",
              (unsigned long)idle_s, (int)PM_WAKE_GPIO);
 
     frontlight_off();
@@ -546,7 +552,7 @@ void powerman_log_wakeup_cause(void) {
     if (causes & (1U << ESP_SLEEP_WAKEUP_EXT1)) {
         ESP_LOGI(TAG, "boot: WAKE TU DEEP SLEEP — ext1, chan da keo: "
                       "mask=0x%llx (GPIO%d = INT expander: nut "
-                      "POWER/VOL); causes=0x%lx",
+                      "POWER); causes=0x%lx",
                  (unsigned long long)ext1_pins, (int)PM_WAKE_GPIO,
                  (unsigned long)causes);
     } else if (causes == 0 ||

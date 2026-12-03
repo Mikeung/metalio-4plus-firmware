@@ -836,3 +836,16 @@ dưới đây là patch port tối thiểu do dự án tự viết, mọi chỗ 
     underrun ở cấu hình này thì số liệu snapshot sẽ cho thâm hụt
     thật còn lại để coordinator quyết đòn timing (dummy clocks
     kiểu fork stock) — vòng này KHÔNG tự đổi timing panel.
+
+35. `src/output_common/rmt_compat.c` — ép cấp nguồn RAM của RMT
+    (ESP32-S31) trong `rmt_compat_set_periph_clock_enabled()`:
+    `RMT.sys_conf.mem_force_pu=1`, `HP_SYSTEM.sys_rmt_mem_lp_ctrl`
+    force_ctrl=1 + lp_en=0, `peri_mem_clk_force_on.rmt_mem_clk_force_on=1`.
+    Bệnh "panel đông băng sau ngủ sâu" (từ GĐ1, 28/11, 30/11, 03/12):
+    present báo err=0, TPS/TCA giống hệt lúc tốt, reset/nạp lại fw
+    mình không gỡ, chỉ nạp stock gỡ được. Lệnh chẩn đoán 'G' (03/12)
+    đo chân lúc vẽ: data + XCL chạy, riêng CKV (GPIO40) đứng im mức 0;
+    RAM RMT ghi 0x12345678 đọc lại 0, `sys_prdyn_st.rmt_mem_prdyn=0`
+    → bước sóng CKV toàn 0, RMT kết thúc ngay. Trạng thái tắt nguồn
+    RAM sống qua reset chip. Sau vá: RAM ghi/đọc đúng, CKV đổi mức
+    67k lần/14 s, Mike xác nhận màn lên lại (03/12).

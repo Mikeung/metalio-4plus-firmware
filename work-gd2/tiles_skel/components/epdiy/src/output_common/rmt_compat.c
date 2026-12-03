@@ -11,6 +11,10 @@
 #include <hal/rmt_ll.h>
 #include <soc/rmt_reg.h>
 #include <soc/rmt_struct.h>
+#if CONFIG_IDF_TARGET_ESP32S31
+#include <soc/hp_system_struct.h>
+#include <esp_rom_sys.h>
+#endif
 
 #if ESP_IDF_VERSION >= ESP_IDF_VERSION_VAL(6, 0, 0)
 #include <hal/rmt_periph.h>
@@ -61,6 +65,19 @@ static void rmt_compat_set_periph_clock_enabled(bool enable) {
     // ignored and the CKV clock never pulses (PATCHES.md #12).
     RMT.sys_conf.clk_en = enable;
     RMT.sys_conf.mem_clk_force_on = enable;
+    // 03/12 (PATCHES.md #35): sau khi fw minh ngu sau, RAM cua RMT bi
+    // tat nguon va giu nguyen qua reset/nap lai (do o thu G: ghi
+    // 0x12345678 doc lai 0) -> buc song CKV toan 0, RMT ket thuc ngay,
+    // CKV dung im o muc 0 -> panel khong nhan dong nao = "dong bang".
+    // Ep cap nguon RAM RMT, khong de PMU quyet.
+    RMT.sys_conf.mem_force_pd = 0;
+    RMT.sys_conf.mem_force_pu = enable;
+    if (enable) {
+        HP_SYSTEM.sys_rmt_mem_lp_ctrl.sys_rmt_mem_lp_force_ctrl = 1;
+        HP_SYSTEM.sys_rmt_mem_lp_ctrl.sys_rmt_mem_lp_en = 0;
+        HP_SYSTEM.peri_mem_clk_force_on.rmt_mem_clk_force_on = 1;
+        esp_rom_delay_us(10);
+    }
 #endif
 #else
     rmt_ll_enable_periph_clock(&RMT, enable);

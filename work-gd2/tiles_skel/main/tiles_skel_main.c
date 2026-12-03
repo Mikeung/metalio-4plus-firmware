@@ -52,6 +52,7 @@
 #include "devcode.h"
 #include "display_epd.h"
 #include "driver/gpio.h"
+#include "soc/hp_system_struct.h"
 #include "driver/i2c_master.h"
 #include "driver/usb_serial_jtag.h"
 #include "epdiy.h"
@@ -182,6 +183,9 @@ static QueueHandle_t s_tap_queue;
  * present DEN/TRANG) — shot task chi bat co, vong lap chinh thuc thi
  * vi can dung panel_power/display (khong an toan tu task serial). */
 static volatile bool s_diag_pending;
+static volatile bool s_force_sleep_pending;
+/* Moc (ms esp_timer) vong su kien bat dau sau present boot. */
+static uint32_t s_loop_start_ms;
 
 /* Lenh 'Q' qua serial: hoi sinh TPS (dump day dai thanh ghi + xoa
  * INT latch + vong WAKEUP dung datasheet) — cung co che co voi 'P'. */
@@ -197,6 +201,55 @@ static void sdtest_task(void *arg) {
     (void)arg;
     webfile_sd_selftest();
     s_sdtest_running = false;
+    vTaskDelete(NULL);
+}
+
+/* 03/12 lenh 'G': do hoat dong CHAN panel trong luc ve (chay kem diag
+ * P). Bat input (khong doi duong ra), lay mau 14 s, dem so lan doi muc
+ * tung chan; chan dung im luc ve = cho dut. Chinh lenh nay bat duoc
+ * "panel dong bang sau ngu sau": CKV (GPIO40) dung im vi RAM RMT mat
+ * nguon (rmt_compat.c, PATCHES.md #35) — thanh ghi TPS/TCA va err=0
+ * khong bao gio thay. Kem: co prdyn + thu ghi/doc RAM RMT. */
+static void pin_activity_task(void *arg) {
+    (void)arg;
+    static const int pins[] = {4, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17,
+                               18, 19, 35, 37, 40};
+    enum { N = sizeof(pins) / sizeof(pins[0]) };
+    uint32_t tog[N] = {0}, ones[N] = {0}, samples = 0;
+    int last[N];
+    for (int i = 0; i < N; i++) {
+        gpio_input_enable(pins[i]);
+        last[i] = gpio_get_level(pins[i]);
+    }
+    int64_t end = esp_timer_get_time() + 14000000;
+    while (esp_timer_get_time() < end) {
+        for (int i = 0; i < N; i++) {
+            int v = gpio_get_level(pins[i]);
+            if (v != last[i]) { tog[i]++; last[i] = v; }
+            ones[i] += v;
+        }
+        if ((++samples & 1023) == 0) vTaskDelay(1);
+    }
+    ESP_LOGI(TAG, "PINACT HPSYS memclk=0x%08lx prdyn=0x%08lx rmt_mem_lp=0x%08lx",
+             (unsigned long)HP_SYSTEM.peri_mem_clk_force_on.val,
+             (unsigned long)HP_SYSTEM.sys_prdyn_st.val,
+             (unsigned long)HP_SYSTEM.sys_rmt_mem_lp_ctrl.val);
+    {
+        volatile uint32_t *m = (volatile uint32_t *)0x20355800 + 48;
+        ESP_LOGI(TAG, "PINACT RMTMEM ch1: %08lx %08lx %08lx %08lx",
+                 (unsigned long)m[0], (unsigned long)m[1],
+                 (unsigned long)m[2], (unsigned long)m[3]);
+        uint32_t old = m[2];
+        m[2] = 0x12345678;
+        ESP_LOGI(TAG, "PINACT RMTMEM ghi 0x12345678 doc lai %08lx",
+                 (unsigned long)m[2]);
+        m[2] = old;
+    }
+    for (int i = 0; i < N; i++) {
+        ESP_LOGI(TAG, "PINACT GPIO%d: doi muc %lu lan, muc 1 %lu/%lu mau",
+                 pins[i], (unsigned long)tog[i], (unsigned long)ones[i],
+                 (unsigned long)samples);
+    }
     vTaskDelete(NULL);
 }
 
@@ -237,6 +290,20 @@ static void shot_task(void *arg) {
             ESP_LOGI(TAG, "shot: nhan lenh 'Q' — hoi sinh TPS, "
                           "vong chinh se chay");
             s_recovery_pending = true;
+            continue;
+        }
+        if (b == 'G' && lp == 0) {
+            ESP_LOGI(TAG, "shot: nhan lenh 'G' — do chan panel + chan "
+                          "doan P");
+            xTaskCreatePinnedToCore(pin_activity_task, "pinact", 4096,
+                                    NULL, 2, NULL, 1);
+            s_diag_pending = true;
+            continue;
+        }
+        if (b == 'Z' && lp == 0) {
+            ESP_LOGI(TAG, "shot: nhan lenh 'Z' — ep ngu sau ngay "
+                          "(ke ca dang cam USB), vong chinh se chay");
+            s_force_sleep_pending = true;
             continue;
         }
         if (b == 'W' && lp == 0) {
@@ -3167,6 +3234,18 @@ static void handle_button(const input_event_t *evt) {
      * vẽ lại đúng trang đang mở dở, không xử lý tiếp nút đó. */
     /* 02/12: chỉ POWER mở khoá (phím AI nằm mặt trước, dễ chạm lạc). */
     bool power_key = evt->button == INPUT_BTN_POWER;
+    /* 03/12 Mike bao "may do sau ngu sau": thuc day mat ~7 s moi ve
+     * xong trang sach, nguoi dung tuong chua thuc nen bam POWER them;
+     * lan bam do xep hang, chay sau boot va thanh lenh KHOA (tu
+     * c27659cc) -> cham nao cung bi bo qua. POWER bam trong luc boot
+     * la cu chi danh thuc, khong phai lenh khoa: bo qua. */
+    if (power_key && evt->time_ms < s_loop_start_ms) {
+        ESP_LOGI(TAG, "nut POWER bam luc dang boot (t=%lu < %lu ms) — "
+                      "bo qua, khong khoa",
+                 (unsigned long)evt->time_ms,
+                 (unsigned long)s_loop_start_ms);
+        return;
+    }
     if (powerman_asleep()) {
         if (powerman_notify_activity(power_key)) {
             s_sleep_shown = false;
@@ -3733,6 +3812,7 @@ void app_main(void) {
         ui_render_home(s_fb, &s_st);
         err = display_epd_boot_present(s_fb, "boot: trang chinh");
     }
+    s_loop_start_ms = (uint32_t)(esp_timer_get_time() / 1000);
     ESP_LOGI(TAG, "boot present tra %s — bat dau vong su kien",
              esp_err_to_name(err));
     /* Chan doan ghi the 27/11: kiem lai ghi the NGAY SAU present
@@ -3778,6 +3858,13 @@ void app_main(void) {
                          tc.x, tc.y, (int)s_st.page);
                 handle_tap_at(tc.x, tc.y, tc.time_ms);
             }
+        }
+
+        /* Lenh 'Z' ep ngu sau de thu duong thuc day (03/12). */
+        if (s_force_sleep_pending) {
+            s_force_sleep_pending = false;
+            powerman_force_next_sleep();
+            enter_deep_sleep_flow();
         }
 
         /* Lenh 'P' chan doan panel (shot task bat co). */
